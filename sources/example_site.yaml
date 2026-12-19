@@ -1,0 +1,11 @@
+name: example_site
+description: Small example source used for development
+user_agent: "DriftwatchBot/0.1 (+https://github.com/egionxerxa/driftwatch)"
+urls:
+  - https://example.com/
+fetch:
+  min_interval_seconds: 1.0
+  max_concurrency: 4
+  timeout_seconds: 20
+  max_retries: 4
+  respect_robots: true
