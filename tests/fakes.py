@@ -1,6 +1,11 @@
 """Test doubles shared by several test modules."""
 
 import asyncio
+from collections.abc import Mapping, Sequence
+from types import TracebackType
+
+from driftwatch.store.records import QuarantinedRecord, Record, SaveCounts
+from driftwatch.store.state import Validators
 
 
 class FakeClock:
@@ -18,3 +23,45 @@ class FakeClock:
         self.sleeps.append(seconds)
         self.now += seconds
         await asyncio.sleep(0)
+
+
+class InMemoryStore:
+    """Records, quarantine and fetch state in dicts, with the same keys MongoStore uses."""
+
+    def __init__(self) -> None:
+        self.records: dict[tuple[str, tuple[tuple[str, str], ...]], Record] = {}
+        self.quarantine: dict[tuple[str, str, str, int], QuarantinedRecord] = {}
+        self.validators: dict[str, dict[str, Validators]] = {}
+        self.closed = False
+
+    def save_records(self, records: Sequence[Record]) -> SaveCounts:
+        new = seen_before = 0
+        for record in records:
+            key = (record.source, tuple(record.key.items()))
+            if key in self.records:
+                seen_before += 1
+            else:
+                new += 1
+            self.records[key] = record
+        return SaveCounts(new=new, seen_before=seen_before)
+
+    def save_quarantined(self, items: Sequence[QuarantinedRecord]) -> None:
+        for item in items:
+            self.quarantine[(item.source, item.url, item.raw_sha256, item.position)] = item
+
+    def load_validators(self, source: str) -> dict[str, Validators]:
+        return dict(self.validators.get(source, {}))
+
+    def save_validators(self, source: str, validators: Mapping[str, Validators]) -> None:
+        self.validators.setdefault(source, {}).update(validators)
+
+    def __enter__(self) -> "InMemoryStore":
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.closed = True

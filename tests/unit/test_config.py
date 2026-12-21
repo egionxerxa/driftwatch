@@ -139,3 +139,20 @@ def test_settings_read_from_env() -> None:
 def test_settings_reject_unknown_log_level() -> None:
     with pytest.raises(ConfigError, match="log_level"):
         Settings.from_env({"DRIFTWATCH_LOG_LEVEL": "loud"})
+
+
+def test_mongo_settings_default_to_localhost() -> None:
+    settings = Settings.from_env({})
+    assert settings.mongo_uri == "mongodb://localhost:27017"
+    assert settings.mongo_db == "driftwatch"
+
+
+def test_mongo_settings_read_from_env() -> None:
+    env = {"DRIFTWATCH_MONGO_URI": "mongodb://db:27017", "DRIFTWATCH_MONGO_DB": "dw_test"}
+    settings = Settings.from_env(env)
+    assert (settings.mongo_uri, settings.mongo_db) == ("mongodb://db:27017", "dw_test")
+
+
+def test_mongo_db_name_is_checked() -> None:
+    with pytest.raises(ConfigError, match="mongo_db"):
+        Settings.from_env({"DRIFTWATCH_MONGO_DB": "bad name"})

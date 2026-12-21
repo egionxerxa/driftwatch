@@ -14,7 +14,7 @@ from driftwatch.fetch.client import HttpFetcher, build_client
 from driftwatch.fetch.ratelimit import Clock, Sleep
 from driftwatch.models import FetchOutcome, FetchResult
 from driftwatch.store.blobs import BlobStore, LocalBlobStore, RawIndex, save_raw
-from driftwatch.store.state import FetchState, Validators
+from driftwatch.store.state import FetchState, StateStore, Validators
 
 SUCCESS_OUTCOMES = frozenset({FetchOutcome.OK, FetchOutcome.NOT_MODIFIED, FetchOutcome.NOT_FOUND})
 
@@ -41,11 +41,11 @@ class FetchSummary:
 class _Run:
     """The storage side of one run: blobs, index and validator state."""
 
-    def __init__(self, config: SourceConfig, data_dir: Path) -> None:
+    def __init__(self, config: SourceConfig, data_dir: Path, state: FetchState) -> None:
         self.config = config
         self.store: BlobStore = LocalBlobStore(data_dir)
         self.index = RawIndex(data_dir, config.name)
-        self.state = FetchState.load(data_dir, config.name)
+        self.state = state
         self.summary = FetchSummary(config.name)
 
     def validators_for(self, url: str) -> Validators | None:
@@ -86,6 +86,7 @@ class _Run:
 async def run_fetch(
     config: SourceConfig,
     data_dir: Path,
+    state_store: StateStore,
     *,
     limit: int | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
@@ -94,7 +95,7 @@ async def run_fetch(
     rng: random.Random | None = None,
 ) -> FetchSummary:
     """Fetch the source's URLs concurrently, store results, and save state at the end."""
-    run = _Run(config, data_dir)
+    run = _Run(config, data_dir, FetchState(state_store.load_validators(config.name)))
     urls = [str(url) for url in config.urls][:limit]
     async with build_client(config, transport) as client:
         fetcher = HttpFetcher(config, client, clock=clock, sleep=sleep, rng=rng)
@@ -103,5 +104,5 @@ async def run_fetch(
             run.record(await fetcher.fetch(url, run.validators_for(url)))
 
         await asyncio.gather(*(fetch_and_record(url) for url in urls))
-    run.state.save()
+    state_store.save_validators(config.name, run.state.changed)
     return run.summary

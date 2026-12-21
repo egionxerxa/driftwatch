@@ -1,14 +1,9 @@
-"""Per-URL HTTP validators (ETag, Last-Modified) remembered between runs.
+"""Per-URL HTTP validators (ETag, Last-Modified) remembered between runs."""
 
-Sprint 1 keeps them in data/state/{source}.json; Sprint 2 moves them to MongoDB.
-"""
+from collections.abc import Mapping
+from typing import Protocol
 
-import os
-from pathlib import Path
-
-from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
-
-from driftwatch.errors import StorageError
+from pydantic import BaseModel, ConfigDict
 
 
 class Validators(BaseModel):
@@ -21,42 +16,36 @@ class Validators(BaseModel):
     blob_key: str | None = None
 
 
-ENTRIES = TypeAdapter(dict[str, Validators])
+class StateStore(Protocol):
+    """Where validators live between runs."""
+
+    def load_validators(self, source: str) -> dict[str, Validators]:
+        """Validators for every URL of the source that has any."""
+        ...
+
+    def save_validators(self, source: str, validators: Mapping[str, Validators]) -> None:
+        """Insert or replace validators for the given URLs."""
+        ...
 
 
 class FetchState:
-    """A small JSON file mapping each URL to its last validators."""
+    """Validators for one source during a run; only the changed ones are written back."""
 
-    def __init__(self, path: Path, entries: dict[str, Validators]) -> None:
-        self.path = path
+    def __init__(self, entries: dict[str, Validators]) -> None:
         self._entries = entries
-
-    @classmethod
-    def load(cls, data_dir: Path, source: str) -> "FetchState":
-        """Read data/state/{source}.json; a missing file means a first run."""
-        path = data_dir / "state" / f"{source}.json"
-        if not path.exists():
-            return cls(path, {})
-        try:
-            entries = ENTRIES.validate_json(path.read_bytes())
-        except (OSError, ValidationError) as exc:
-            raise StorageError(f"could not read fetch state {path}: {exc}") from exc
-        return cls(path, entries)
+        self._changed: dict[str, Validators] = {}
 
     def get(self, url: str) -> Validators | None:
         """Validators from the last run for this URL, if any."""
         return self._entries.get(url)
 
     def set(self, url: str, validators: Validators) -> None:
-        """Remember validators for this URL; written on save()."""
+        """Remember validators for this URL until they are saved."""
+        if self._entries.get(url) != validators:
+            self._changed[url] = validators
         self._entries[url] = validators
 
-    def save(self) -> None:
-        """Write the whole file via a temp file, so a crash never leaves it half-written."""
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temp_path = self.path.with_name(f"{self.path.name}.tmp")
-        try:
-            temp_path.write_bytes(ENTRIES.dump_json(self._entries, indent=2))
-            os.replace(temp_path, self.path)
-        except OSError as exc:
-            raise StorageError(f"could not write fetch state {self.path}: {exc}") from exc
+    @property
+    def changed(self) -> dict[str, Validators]:
+        """Validators set during this run that differ from what was loaded."""
+        return dict(self._changed)

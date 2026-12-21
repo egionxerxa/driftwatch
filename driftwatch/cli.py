@@ -12,6 +12,7 @@ from driftwatch.errors import DriftwatchError
 from driftwatch.fetch.runner import FetchSummary, run_fetch
 from driftwatch.log import setup_logging
 from driftwatch.models import FetchOutcome
+from driftwatch.store.mongo import MongoStore
 
 EXIT_PROBLEMS = 1
 EXIT_CONFIG_ERROR = 2
@@ -74,12 +75,18 @@ def fetch(
         settings = Settings.from_env(os.environ)
         setup_logging(settings.log_level)
         config = load_source(source, sources_dir)
-        summary = asyncio.run(run_fetch(config, settings.data_dir, limit=limit))
+        with open_store(settings) as store:
+            summary = asyncio.run(run_fetch(config, settings.data_dir, store, limit=limit))
     except DriftwatchError as exc:
         fail(exc)
     typer.echo(format_summary(summary))
     if not summary.succeeded:
         raise typer.Exit(EXIT_PROBLEMS)
+
+
+def open_store(settings: Settings) -> MongoStore:
+    """Connect to the MongoDB named in the settings."""
+    return MongoStore.connect(settings.mongo_uri, settings.mongo_db)
 
 
 def format_summary(summary: FetchSummary) -> str:

@@ -78,6 +78,8 @@ class Settings(BaseModel):
 
     data_dir: Path = Path("data")
     log_level: str = "INFO"
+    mongo_uri: str = Field(default="mongodb://localhost:27017", min_length=1)
+    mongo_db: str = Field(default="driftwatch", pattern=r"^[A-Za-z0-9_-]+$")
 
     @field_validator("log_level")
     @classmethod
@@ -89,11 +91,11 @@ class Settings(BaseModel):
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> "Settings":
         """Build settings from an environment mapping, usually os.environ."""
-        values: dict[str, str] = {}
-        if "DRIFTWATCH_DATA_DIR" in environ:
-            values["data_dir"] = environ["DRIFTWATCH_DATA_DIR"]
-        if "DRIFTWATCH_LOG_LEVEL" in environ:
-            values["log_level"] = environ["DRIFTWATCH_LOG_LEVEL"]
+        values = {
+            name: environ[f"DRIFTWATCH_{name.upper()}"]
+            for name in cls.model_fields
+            if f"DRIFTWATCH_{name.upper()}" in environ
+        }
         try:
             return cls.model_validate(values)
         except ValidationError as exc:

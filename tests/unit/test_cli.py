@@ -10,6 +10,7 @@ from driftwatch import cli
 from driftwatch.cli import app, format_summary
 from driftwatch.fetch.runner import FetchSummary
 from driftwatch.models import FetchOutcome
+from tests.fakes import InMemoryStore
 
 runner = CliRunner()
 
@@ -87,6 +88,7 @@ def test_fetch_exit_code(
 ) -> None:
     write_source(tmp_path, "demo", "Demo")
     monkeypatch.setattr(cli, "run_fetch", fake_run_fetch(outcomes))
+    monkeypatch.setattr(cli, "open_store", lambda settings: InMemoryStore())
     monkeypatch.setenv("DRIFTWATCH_DATA_DIR", str(tmp_path / "data"))
     result = runner.invoke(app, ["fetch", "demo", "--sources-dir", str(tmp_path)])
     assert result.exit_code == exit_code
