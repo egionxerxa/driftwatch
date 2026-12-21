@@ -1,0 +1,110 @@
+# Extraction and validation
+
+Extraction turns a stored raw page into records. It runs in three stages, each in its own module, and each stage only does one job:
+
+1. **Read** (`driftwatch/extract/html.py`): decode the bytes, find the items, collect every raw string each field's selector matches.
+2. **Judge** (`driftwatch/extract/validate.py`): turn those strings into typed values and decide whether each item is valid.
+3. **Decide for the run** (`driftwatch/extract/runner.py`): drop duplicate keys, save records and quarantine, and decide whether the run passed.
+
+The rule from the README applies at every stage: when something is unclear, the item is quarantined or the run fails. Nothing is guessed.
+
+## The config
+
+```yaml
+extract:
+  item_selector: article.product_pod
+  key: [url]
+  max_quarantine_ratio: 0.05
+  fields:
+    url:   { selector: h3 a, attr: href, type: url }
+    price: { selector: p.price_color, type: decimal, min: 0, pattern: "£\\d+\\.\\d{2}" }
+```
+
+`ExtractConfig` and `FieldSpec` (`driftwatch/extract/spec.py`) check everything they can before any page is fetched:
+
+- **Selectors are compiled when the config loads.** A typo like `a[` would match nothing, which looks exactly like the site changing its layout. Rejecting it up front means "zero matches" later can only mean real drift.
+- **`date_format` is round-tripped.** `strptime` accepts `%Y` and quietly turns every date into January 1st. The validator formats 2001-02-03, parses it back and rejects the format if the day doesn't survive.
+- **Options must match the type.** `min` on a string or `date_format` on an int is rejected, like any unknown field.
+- **Key fields must exist and be required.** The key identifies a record across runs, so it can't be missing.
+
+## Reading: every match is kept
+
+A field comes back as a list of strings: `[]`, `["£51.77"]`, or `["£50.10", "£45.00"]`. Taking the first match would silently mix up an old price and a sale price, so the reader keeps all of them and validation rejects the ambiguity.
+
+Two details:
+
+- Field selectors only look **inside** the item. lexbor lets `item.css()` match the item itself, so that node is excluded. Leaving `selector` out is the explicit way to read the item's own attributes.
+- Relative links resolve against `<base href>` if present, otherwise against the URL the fetch ended on after redirects (`RawDocument.page_url`).
+
+### Charset
+
+Decoding is strict, in this order: byte order mark, `charset` in the `Content-Type` header, a `<meta>` charset in the first 4 KB, then utf-8. A page that doesn't decode fails with a message naming where the charset came from, instead of storing `cafÃ©`.
+
+Pages labelled `iso-8859-1` or `ascii` are decoded as `windows-1252`. Browsers do the same, because servers mislabel cp1252 pages so often that the web standard made the labels equivalent. Without this, curly quotes become invisible control characters.
+
+## Judging: one value, clearly written
+
+`check_field()` applies the rules in this order and stops at the first failure for that field. Every field is checked, so an item reports all of its problems at once.
+
+| Problem | When |
+|---|---|
+| `missing` | a required field matched nothing |
+| `ambiguous` | a field matched more than one value |
+| `pattern_mismatch` | the raw text doesn't fully match `pattern` |
+| `invalid` | the text can't be converted to the field's type |
+| `out_of_range` | a number is outside `min` / `max` |
+| `duplicate_key` | another item in the same run has the same key |
+
+`pattern` is checked against the raw text, before conversion, with `re.fullmatch`. It guards the shape of what's on the page.
+
+### Numbers
+
+`parse_decimal()` accepts exactly one clearly written number and rejects everything else:
+
+| Text | Result | Why |
+|---|---|---|
+| `£1,234.50` | `1234.50` | |
+| `-3.5 °C` | `-3.5` | |
+| `12.99 (was 15.99)` | rejected | two numbers; we won't pick one |
+| `1,5` / `1.234,56` | rejected | commas only count in groups of three |
+| `.5`, `5.`, `1.2.3` | rejected | a separator touching the number means we misread it |
+| `- £5` | rejected | a minus sign not attached to the number would otherwise flip it to +5 |
+
+`int` fields also reject `3.0`: a decimal point in a count usually means the selector reads the wrong element. Values are `Decimal`, never `float`, so `0.10` stays `0.10`.
+
+**Assumption:** a comma followed by three digits is a thousands separator, as in English. On a site that writes `1,234` to mean 1.234 this would be wrong. A per-source locale option can be added when a real source needs it.
+
+### URLs and dates
+
+URLs are resolved against the page and must be absolute `http` or `https`. `javascript:`, `mailto:` and `ftp:` links are invalid. Dates are ISO 8601 unless the field sets `date_format`.
+
+## Drift
+
+Quarantine is about one item. Drift is about the whole page no longer fitting the config (`find_drift()`):
+
+- `item_selector` matched nothing, or
+- a required field is missing on more than half of the page's items.
+
+An optional field that's empty everywhere is not drift: "no sale price today" is normal. Valid items on a drifting page are still saved, but the run fails.
+
+## Deciding for the run
+
+- **Duplicate keys.** If two items in one run share a key, every copy is quarantined, because keeping either one would be a guess.
+- **Quarantine ratio.** `max_quarantine_ratio` (default 0.1) is the share of items allowed in quarantine before the run fails. Two bad items out of a thousand is noise; two out of three is a broken config.
+- **Failed pages.** A page that isn't HTML or doesn't decode is listed with its reason. The other pages are still processed, but the run fails.
+
+`driftwatch extract` exits `0` only with no failed pages, no drift and quarantine within the limit.
+
+## Interview questions
+
+**Why not just take the first element a selector matches?**
+Because when a page shows two prices, the first one is a guess. Keeping all matches and rejecting ambiguity means a layout change shows up as quarantined items instead of quietly wrong data.
+
+**What's the difference between quarantine and drift?**
+Quarantine is one item that failed its rules; it's kept with its raw values and reasons. Drift is the page as a whole no longer matching the config, usually because the site's markup changed. Drift always fails the run.
+
+**Why parse money as Decimal?**
+Floats can't represent most decimal fractions exactly, so 0.1 + 0.2 isn't 0.3. For prices that's not acceptable, and Decimal keeps the exact digits that were on the page.
+
+**How do you handle character encodings?**
+Strictly, in a fixed order: BOM, header, meta tag, utf-8. A wrong charset raises an error instead of producing mojibake, and latin-1 labels are read as windows-1252, as browsers do.

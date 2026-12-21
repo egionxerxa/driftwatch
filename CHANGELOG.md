@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.2.0] - 2026-12-21 - Sprint 2: extraction, validation and MongoDB
+
+### Added
+
+- `extract:` block in source configs: item selector, record key, typed fields (`string`, `int`, `decimal`, `url`, `date`) with `required`, `pattern`, `min`, `max` and `date_format`. Selectors, patterns and date formats are checked when the config loads.
+- Strict HTML decoding (BOM, header, meta tag, utf-8) that fails instead of producing mojibake; `iso-8859-1` is read as `windows-1252`.
+- Validation with quarantine reasons `missing`, `ambiguous`, `pattern_mismatch`, `invalid`, `out_of_range` and `duplicate_key`. Every problem of an item is reported.
+- Drift detection: no items matched, or a required field missing on more than half of a page's items.
+- MongoDB storage for records, quarantine and fetch state, with unique indexes and idempotent upserts.
+- `driftwatch extract` and `driftwatch run` commands, with a quarantine limit per source (`max_quarantine_ratio`).
+- `books_toscrape` source and `compose.yaml` for a local MongoDB.
+- MongoDB integration tests, run in CI against a service container.
+- Concept docs on extraction and validation, and on MongoDB storage.
+
+### Changed
+
+- Fetch state moved from `data/state/{source}.json` to the `fetch_state` collection. Old state files are ignored, so the first fetch after upgrading downloads every page again.
+- `driftwatch fetch` now needs MongoDB and exits with code `2` if it can't connect.
+- Raw index lines record the final URL after redirects; links are resolved against it.
+
 ## [0.1.0] - 2026-12-19 - Sprint 1: foundation and polite fetching
 
 ### Added

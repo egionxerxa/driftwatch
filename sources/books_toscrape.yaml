@@ -1,0 +1,34 @@
+name: books_toscrape
+description: Book listings from books.toscrape.com, a site built for scraping practice
+user_agent: "DriftwatchBot/0.2 (+https://github.com/egionxerxa/driftwatch)"
+urls:
+  - https://books.toscrape.com/catalogue/page-1.html
+  - https://books.toscrape.com/catalogue/page-2.html
+  - https://books.toscrape.com/catalogue/page-3.html
+fetch:
+  min_interval_seconds: 1.0
+  max_concurrency: 2
+extract:
+  item_selector: article.product_pod
+  key: [url]
+  max_quarantine_ratio: 0.05
+  fields:
+    url:
+      selector: h3 a
+      attr: href
+      type: url
+    title:
+      selector: h3 a
+      attr: title
+    price:
+      selector: p.price_color
+      type: decimal
+      min: 0
+      pattern: "£\\d+\\.\\d{2}"
+    rating:
+      selector: p.star-rating
+      attr: class
+      pattern: "star-rating (One|Two|Three|Four|Five)"
+    in_stock:
+      selector: p.availability
+      pattern: "In stock|Out of stock"

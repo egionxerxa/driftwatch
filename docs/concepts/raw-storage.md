@@ -1,6 +1,6 @@
 # Raw storage
 
-Driftwatch saves the exact bytes of every successful response before anything tries to understand them. Parsing and extraction (Sprint 2) read from these stored copies, not from the network.
+Driftwatch saves the exact bytes of every successful response before anything tries to understand them. Parsing and extraction read from these stored copies, not from the network.
 
 ## Why raw first
 
@@ -28,22 +28,23 @@ The two-character folder (`sha256[:2]`) spreads files over 256 directories, as g
 
 ## Writing safely
 
-`put()` writes to a `.tmp` file and then calls `os.replace()`, which swaps the file into place in a single step on both Windows and Linux. A crash mid-write leaves a stray `.tmp`, never a half-written blob that `exists()` would trust. `state.py` saves the same way.
+`put()` writes to a `.tmp` file and then calls `os.replace()`, which swaps the file into place in a single step on both Windows and Linux. A crash mid-write leaves a stray `.tmp`, never a half-written blob that `exists()` would trust.
 
 `BlobStore` is a `Protocol` with `put`, `get` and `exists`. Sprint 6 can add a cloud store with the same three methods, and nothing that calls it changes.
 
 ## Finding what was fetched
 
-Blob names don't say which URL they came from, so `RawIndex` appends one JSON line per stored URL to `data/raw/{source}/index.jsonl` (URL, hash, blob key, size, content type, fetch time). A crash can damage at most the last line.
+Blob names don't say which URL they came from, so `RawIndex` appends one JSON line per stored URL to `data/raw/{source}/index.jsonl` (URL, final URL after redirects, hash, blob key, size, content type, fetch time). A crash can damage at most the last line. Extraction uses the newest line for each URL.
 
 ## Conditional requests
 
-`data/state/{source}.json` remembers each URL's `ETag`, `Last-Modified` and blob key. On the next run, these are sent as `If-None-Match` and `If-Modified-Since`, and an unchanged page comes back as `304` with no body. They're only sent if the blob still exists (`validators_for()`). Otherwise a deleted `data/raw` would give us 304s forever with no copy on disk.
+The `fetch_state` collection in MongoDB (see [MongoDB storage](mongodb-storage.md)) remembers each URL's `ETag`, `Last-Modified` and blob key. On the next run, these are sent as `If-None-Match` and `If-Modified-Since`, and an unchanged page comes back as `304` with no body. They're only sent if the blob still exists (`validators_for()`). Otherwise a deleted `data/raw` would give us 304s forever with no copy on disk.
 
 ## Trade-offs
 
 - Old versions are never deleted, so disk use only grows. Cleanup belongs with versioning in Sprint 3.
-- `index.jsonl` and the state file are local files outside `BlobStore`. They move to MongoDB in Sprint 2.
+- `index.jsonl` is still a local file outside `BlobStore`. Fetch state moved to MongoDB in Sprint 2; the index follows when blobs move to cloud storage in Sprint 6.
+- A `304 Not Modified` doesn't add an index line, so a page confirmed unchanged today still shows the old fetch time. Versioning in Sprint 3 will record that.
 
 ## Interview questions
 
