@@ -98,6 +98,25 @@ def test_robots_off_allowed_for_local_hosts(tmp_path: Path) -> None:
     assert load_source("demo", tmp_path).fetch.respect_robots is False
 
 
+def test_extract_block_is_optional(tmp_path: Path) -> None:
+    write_source(tmp_path, "demo", VALID_YAML)
+    assert load_source("demo", tmp_path).extract is None
+
+
+def test_extract_block_errors_name_the_field(tmp_path: Path) -> None:
+    text = VALID_YAML + (
+        "extract:\n"
+        "  item_selector: li\n"
+        "  key: [title]\n"
+        "  fields:\n"
+        "    title:\n"
+        "      selector: 'a['\n"
+    )
+    write_source(tmp_path, "demo", text)
+    with pytest.raises(ConfigError, match=r"extract\.fields\.title\.selector"):
+        load_source("demo", tmp_path)
+
+
 def test_list_sources_is_sorted(tmp_path: Path) -> None:
     write_source(tmp_path, "zeta", VALID_YAML.replace("demo", "zeta"))
     write_source(tmp_path, "alpha", VALID_YAML.replace("demo", "alpha"))
