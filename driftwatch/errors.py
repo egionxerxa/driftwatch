@@ -15,3 +15,7 @@ class SourceNotFoundError(ConfigError):
 
 class StorageError(DriftwatchError):
     """Raw data or fetch state could not be read or written."""
+
+
+class ExtractionError(DriftwatchError):
+    """A raw page could not be decoded or parsed."""
