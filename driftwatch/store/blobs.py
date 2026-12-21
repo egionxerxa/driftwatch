@@ -6,6 +6,8 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
+from pydantic import ValidationError
+
 from driftwatch.errors import StorageError
 from driftwatch.models import RawDocument
 
@@ -98,6 +100,7 @@ def save_raw(
     body: bytes,
     content_type: str | None,
     fetched_at: datetime,
+    final_url: str | None = None,
 ) -> tuple[RawDocument, bool]:
     """Store a response body once per unique content; return its record and whether it was new."""
     digest = sha256_hex(body)
@@ -106,6 +109,7 @@ def save_raw(
     document = RawDocument(
         source=source,
         url=url,
+        final_url=final_url,
         content_type=content_type,
         sha256=digest,
         blob_key=key,
@@ -134,5 +138,8 @@ class RawIndex:
         """All documents in the index, oldest first."""
         if not self.path.exists():
             return []
-        lines = self.path.read_text(encoding="utf-8").splitlines()
-        return [RawDocument.model_validate_json(line) for line in lines if line]
+        try:
+            lines = self.path.read_text(encoding="utf-8").splitlines()
+            return [RawDocument.model_validate_json(line) for line in lines if line]
+        except (OSError, ValidationError) as exc:
+            raise StorageError(f"could not read raw index {self.path}: {exc}") from exc

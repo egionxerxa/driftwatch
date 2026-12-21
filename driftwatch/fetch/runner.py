@@ -67,6 +67,7 @@ class _Run:
             result.body,
             result.content_type,
             result.fetched_at,
+            final_url=result.final_url,
         )
         self.index.append(document)
         self.state.set(

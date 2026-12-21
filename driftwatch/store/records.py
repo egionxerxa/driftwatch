@@ -11,13 +11,17 @@ from driftwatch.extract.validate import FieldProblem, Value
 
 @dataclass(frozen=True)
 class Record:
-    """One valid item, identified within its source by the config's key fields."""
+    """One valid item, identified within its source by the config's key fields.
+
+    fetched_at is when the page was downloaded, extracted_at when it was processed.
+    """
 
     source: str
     key: dict[str, str]
     url: str
     values: dict[str, Value | None]
     raw_sha256: str
+    fetched_at: datetime
     extracted_at: datetime
 
 

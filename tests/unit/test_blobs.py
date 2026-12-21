@@ -109,3 +109,37 @@ def test_index_appends_one_line_per_document(tmp_path: Path) -> None:
 
 def test_reading_missing_index_returns_empty(tmp_path: Path) -> None:
     assert RawIndex(tmp_path, "demo").read() == []
+
+
+def test_final_url_is_kept_and_used_as_page_url(tmp_path: Path) -> None:
+    document, _ = save_raw(
+        LocalBlobStore(tmp_path),
+        "demo",
+        "https://a.com/old",
+        PAGE,
+        "text/html",
+        FETCHED_AT,
+        final_url="https://a.com/new",
+    )
+    assert document.final_url == "https://a.com/new"
+    assert document.page_url == "https://a.com/new"
+
+
+def test_index_lines_without_final_url_still_load(tmp_path: Path) -> None:
+    document, _ = save_raw(
+        LocalBlobStore(tmp_path), "demo", "https://a.com/", PAGE, "text/html", FETCHED_AT
+    )
+    index = RawIndex(tmp_path, "demo")
+    index.path.parent.mkdir(parents=True, exist_ok=True)
+    index.path.write_text(document.model_dump_json(exclude={"final_url"}) + "\n", "utf-8")
+    [loaded] = index.read()
+    assert loaded.final_url is None
+    assert loaded.page_url == "https://a.com/"
+
+
+def test_corrupt_index_line_fails_loudly(tmp_path: Path) -> None:
+    index = RawIndex(tmp_path, "demo")
+    index.path.parent.mkdir(parents=True)
+    index.path.write_text("{not json\n", encoding="utf-8")
+    with pytest.raises(StorageError, match="could not read raw index"):
+        index.read()

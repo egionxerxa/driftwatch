@@ -40,6 +40,7 @@ def record(price: str, at: datetime = T1) -> Record:
         url="https://shop.example/",
         values={"price": Decimal(price), "published": date(2026, 1, 2), "stock": None},
         raw_sha256=SHA,
+        fetched_at=at,
         extracted_at=at,
     )
 
@@ -51,7 +52,7 @@ def test_records_are_upserted_by_source_and_key(store: MongoStore) -> None:
     [doc] = store.collection("records").find()
     assert doc["values"]["price"] == Decimal128("49.99")
     assert doc["first_seen_at"] == T1
-    assert doc["last_seen_at"] == T2
+    assert doc["fetched_at"] == T2
 
 
 def test_values_keep_exact_decimals_and_dates(store: MongoStore) -> None:

@@ -7,8 +7,9 @@ from typing import Annotated, NoReturn
 
 import typer
 
-from driftwatch.config import Settings, list_sources, load_source
+from driftwatch.config import Settings, SourceConfig, list_sources, load_source
 from driftwatch.errors import DriftwatchError
+from driftwatch.extract.runner import ExtractSummary, extract_spec, run_extract
 from driftwatch.fetch.runner import FetchSummary, run_fetch
 from driftwatch.log import setup_logging
 from driftwatch.models import FetchOutcome
@@ -37,6 +38,8 @@ PROBLEM_COUNTS = (
 SourcesDir = Annotated[
     Path, typer.Option("--sources-dir", help="Folder containing source YAML files.")
 ]
+SourceName = Annotated[str, typer.Argument(help="Source name, e.g. example_site.")]
+Limit = Annotated[int | None, typer.Option(min=1, help="Only fetch the first N URLs.")]
 
 app = typer.Typer(
     help="Correctness-first web crawling and extraction.",
@@ -66,15 +69,11 @@ def sources(sources_dir: SourcesDir = Path("sources")) -> None:
 
 @app.command()
 def fetch(
-    source: Annotated[str, typer.Argument(help="Source name, e.g. example_site.")],
-    limit: Annotated[int | None, typer.Option(min=1, help="Only fetch the first N URLs.")] = None,
-    sources_dir: SourcesDir = Path("sources"),
+    source: SourceName, limit: Limit = None, sources_dir: SourcesDir = Path("sources")
 ) -> None:
     """Fetch a source's URLs politely, store raw responses and print a summary."""
     try:
-        settings = Settings.from_env(os.environ)
-        setup_logging(settings.log_level)
-        config = load_source(source, sources_dir)
+        settings, config = prepare(source, sources_dir)
         with open_store(settings) as store:
             summary = asyncio.run(run_fetch(config, settings.data_dir, store, limit=limit))
     except DriftwatchError as exc:
@@ -82,6 +81,45 @@ def fetch(
     typer.echo(format_summary(summary))
     if not summary.succeeded:
         raise typer.Exit(EXIT_PROBLEMS)
+
+
+@app.command()
+def extract(source: SourceName, sources_dir: SourcesDir = Path("sources")) -> None:
+    """Extract records from the latest raw copy of each URL and store them."""
+    try:
+        settings, config = prepare(source, sources_dir)
+        extract_spec(config)
+        with open_store(settings) as store:
+            summary = run_extract(config, settings.data_dir, store)
+    except DriftwatchError as exc:
+        fail(exc)
+    typer.echo(format_extract_summary(summary))
+    if not summary.succeeded:
+        raise typer.Exit(EXIT_PROBLEMS)
+
+
+@app.command()
+def run(source: SourceName, limit: Limit = None, sources_dir: SourcesDir = Path("sources")) -> None:
+    """Fetch a source and then extract it; fails if either step had problems."""
+    try:
+        settings, config = prepare(source, sources_dir)
+        extract_spec(config)
+        with open_store(settings) as store:
+            fetched = asyncio.run(run_fetch(config, settings.data_dir, store, limit=limit))
+            extracted = run_extract(config, settings.data_dir, store)
+    except DriftwatchError as exc:
+        fail(exc)
+    typer.echo(format_summary(fetched))
+    typer.echo(format_extract_summary(extracted))
+    if not (fetched.succeeded and extracted.succeeded):
+        raise typer.Exit(EXIT_PROBLEMS)
+
+
+def prepare(source: str, sources_dir: Path) -> tuple[Settings, SourceConfig]:
+    """Read settings, set up logging and load the source config."""
+    settings = Settings.from_env(os.environ)
+    setup_logging(settings.log_level)
+    return settings, load_source(source, sources_dir)
 
 
 def open_store(settings: Settings) -> MongoStore:
@@ -106,6 +144,26 @@ def format_summary(summary: FetchSummary) -> str:
         f"  stored {summary.stored_new} new raw documents "
         f"({summary.duplicates} duplicate content skipped)"
     )
+    return "\n".join(lines)
+
+
+def format_extract_summary(summary: ExtractSummary) -> str:
+    """The human-readable run summary printed after an extraction."""
+    lines = [
+        f"Driftwatch extract  source={summary.source}",
+        f"  pages {summary.pages} | records {summary.records} "
+        f"(new {summary.records_new}, seen before {summary.records_seen_before}) | "
+        f"quarantined {summary.quarantined} ({summary.quarantine_ratio:.1%})",
+    ]
+    if summary.missing_raw:
+        lines.append(f"  no raw copy yet for {summary.missing_raw} URLs")
+    lines.extend(f"  failed: {url}: {reason}" for url, reason in summary.failed_pages)
+    lines.extend(f"  drift: {url}: {reason}" for url, reason in summary.drift)
+    if summary.over_quarantine_limit:
+        lines.append(
+            f"  quarantine {summary.quarantine_ratio:.1%} is above the limit of "
+            f"{summary.max_quarantine_ratio:.1%}"
+        )
     return "\n".join(lines)
 
 

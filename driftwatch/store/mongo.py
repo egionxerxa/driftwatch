@@ -78,9 +78,10 @@ class MongoStore:
                         "url": record.url,
                         "values": {k: to_bson(v) for k, v in record.values.items()},
                         "raw_sha256": record.raw_sha256,
-                        "last_seen_at": record.extracted_at,
+                        "fetched_at": record.fetched_at,
+                        "extracted_at": record.extracted_at,
                     },
-                    "$setOnInsert": {"first_seen_at": record.extracted_at},
+                    "$setOnInsert": {"first_seen_at": record.fetched_at},
                 },
                 upsert=True,
             )

@@ -7,7 +7,8 @@ import pytest
 from typer.testing import CliRunner
 
 from driftwatch import cli
-from driftwatch.cli import app, format_summary
+from driftwatch.cli import app, format_extract_summary, format_summary
+from driftwatch.extract.runner import ExtractSummary
 from driftwatch.fetch.runner import FetchSummary
 from driftwatch.models import FetchOutcome
 from tests.fakes import InMemoryStore
@@ -114,3 +115,101 @@ def test_format_summary_lists_problems_only_when_present() -> None:
     summary = FetchSummary("demo")
     summary.counts.update([FetchOutcome.SERVER_ERROR, FetchOutcome.SKIPPED, FetchOutcome.SKIPPED])
     assert "  problems: server error 1 | skipped 2" in format_summary(summary).splitlines()
+
+
+EXTRACT_BLOCK = """\
+extract:
+  item_selector: li
+  key: [name]
+  fields:
+    name: {}
+"""
+
+
+def test_extract_without_extract_block_exits_with_config_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_source(tmp_path, "demo", "Demo")
+    opened: list[object] = []
+    monkeypatch.setattr(cli, "open_store", lambda settings: opened.append(settings))
+    result = runner.invoke(app, ["extract", "demo", "--sources-dir", str(tmp_path)])
+    assert result.exit_code == 2
+    assert "no extract block" in result.output
+    assert opened == []
+
+
+@pytest.mark.parametrize(
+    ("summary", "exit_code"),
+    [
+        (ExtractSummary("demo", 0.1, pages=1, records_new=10), 0),
+        (ExtractSummary("demo", 0.1, pages=1, records_new=8, quarantined=2), 1),
+        (ExtractSummary("demo", 0.1, pages=1, drift=[("https://a/", "gone")]), 1),
+        (ExtractSummary("demo", 0.1, pages=1, failed_pages=[("https://a/", "bad")]), 1),
+    ],
+)
+def test_extract_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, summary: ExtractSummary, exit_code: int
+) -> None:
+    write_source(tmp_path, "demo", "Demo")
+    with (tmp_path / "demo.yaml").open("a", encoding="utf-8") as file:
+        file.write(EXTRACT_BLOCK)
+    monkeypatch.setattr(cli, "open_store", lambda settings: InMemoryStore())
+    monkeypatch.setattr(cli, "run_extract", lambda *args, **kwargs: summary)
+    result = runner.invoke(app, ["extract", "demo", "--sources-dir", str(tmp_path)])
+    assert result.exit_code == exit_code
+    assert "Driftwatch extract  source=demo" in result.output
+
+
+@pytest.mark.parametrize(
+    ("fetch_outcome", "extract_summary", "exit_code"),
+    [
+        (FetchOutcome.OK, ExtractSummary("demo", 0.1, pages=1, records_new=1), 0),
+        (FetchOutcome.BLOCKED, ExtractSummary("demo", 0.1, pages=1, records_new=1), 1),
+        (FetchOutcome.OK, ExtractSummary("demo", 0.1, drift=[("https://a/", "gone")]), 1),
+    ],
+)
+def test_run_fetches_then_extracts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fetch_outcome: FetchOutcome,
+    extract_summary: ExtractSummary,
+    exit_code: int,
+) -> None:
+    write_source(tmp_path, "demo", "Demo")
+    with (tmp_path / "demo.yaml").open("a", encoding="utf-8") as file:
+        file.write(EXTRACT_BLOCK)
+    monkeypatch.setattr(cli, "open_store", lambda settings: InMemoryStore())
+    monkeypatch.setattr(cli, "run_fetch", fake_run_fetch([fetch_outcome]))
+    monkeypatch.setattr(cli, "run_extract", lambda *args, **kwargs: extract_summary)
+    result = runner.invoke(app, ["run", "demo", "--sources-dir", str(tmp_path)])
+    assert result.exit_code == exit_code
+    assert "Driftwatch fetch  source=demo" in result.output
+    assert "Driftwatch extract  source=demo" in result.output
+
+
+def test_format_extract_summary_matches_the_documented_layout() -> None:
+    summary = ExtractSummary(
+        "books",
+        0.1,
+        pages=3,
+        missing_raw=1,
+        records_new=50,
+        records_seen_before=6,
+        quarantined=4,
+        failed_pages=[("https://a/x", "body is not valid utf-8")],
+        drift=[("https://a/y", "item_selector 'li' matched nothing")],
+    )
+    assert format_extract_summary(summary) == (
+        "Driftwatch extract  source=books\n"
+        "  pages 3 | records 56 (new 50, seen before 6) | quarantined 4 (6.7%)\n"
+        "  no raw copy yet for 1 URLs\n"
+        "  failed: https://a/x: body is not valid utf-8\n"
+        "  drift: https://a/y: item_selector 'li' matched nothing"
+    )
+
+
+def test_format_extract_summary_names_the_quarantine_limit() -> None:
+    summary = ExtractSummary("demo", 0.1, pages=1, records_new=8, quarantined=2)
+    assert format_extract_summary(summary).splitlines()[-1] == (
+        "  quarantine 20.0% is above the limit of 10.0%"
+    )

@@ -26,6 +26,7 @@ class Problem(StrEnum):
     PATTERN_MISMATCH = "pattern_mismatch"
     INVALID = "invalid"
     OUT_OF_RANGE = "out_of_range"
+    DUPLICATE_KEY = "duplicate_key"
 
 
 @dataclass(frozen=True)

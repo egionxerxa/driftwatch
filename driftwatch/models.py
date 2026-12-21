@@ -44,14 +44,23 @@ class FetchResult(BaseModel):
 
 
 class RawDocument(BaseModel):
-    """One stored raw response, as written to index.jsonl."""
+    """One stored raw response, as written to index.jsonl.
+
+    final_url is where redirects ended; lines written before it existed load as None.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     source: str
     url: str
+    final_url: str | None = None
     content_type: str | None
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     blob_key: str
     size_bytes: int = Field(ge=0)
     fetched_at: AwareDatetime
+
+    @property
+    def page_url(self) -> str:
+        """The URL relative links on this page resolve against."""
+        return self.final_url or self.url
