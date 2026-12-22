@@ -1,10 +1,10 @@
 # Driftwatch
 
-A correctness-first web crawling and extraction engine. You describe a website in a YAML file, and Driftwatch fetches it politely, keeps the raw pages, and turns them into validated records in MongoDB.
+A correctness-first web crawling and extraction engine. You describe a website in a YAML file, and Driftwatch fetches it politely, keeps the raw pages, turns them into validated records in MongoDB, and tracks how those records change.
 
 **Core rule: silently wrong data is worse than a crash.** When something looks off (a block page, a robots.txt we can't read, a broken config, a price it can't read with certainty), Driftwatch stops, quarantines or reports it. It never quietly carries on.
 
-## Status: Sprint 2 – extraction, validation and MongoDB
+## Status: Sprint 3 – versions, change tracking and run reports
 
 What works today:
 
@@ -18,9 +18,13 @@ What works today:
 - Strict validation. An item with a missing, ambiguous or unreadable field goes to quarantine with every reason, never into the records.
 - Drift detection: a page where the item selector matches nothing, or a required field is missing on most items, fails the run.
 - Records, quarantine and fetch state in MongoDB, written as idempotent upserts.
-- A CLI with `driftwatch sources`, `fetch`, `extract` and `run`.
+- Version history: every difference in a record is kept with its old and new values.
+- Vanished records are marked as gone, but only when a complete fetch run proves it.
+- Runs where suspiciously many records changed or vanished are held back until you accept them.
+- A saved report for every run.
+- A CLI with `driftwatch sources`, `fetch`, `extract`, `run`, `report` and `changes`.
 
-What doesn't exist yet: versioning and change tracking, PDFs, LLM extraction and everything else in the roadmap below.
+What doesn't exist yet: PDFs, LLM extraction and everything else in the roadmap below.
 
 ## Quick start
 
@@ -42,10 +46,10 @@ Driftwatch fetch  source=books_toscrape
   urls 3 | ok 3 | not modified 0 | not found 0 | blocked 0 | robots disallowed 0
   stored 3 new raw documents (0 duplicate content skipped)
 Driftwatch extract  source=books_toscrape
-  pages 3 | records 60 (new 60, seen before 0) | quarantined 0 (0.0%)
+  pages 3 | records 60 (new 60, changed 0, unchanged 0) | quarantined 0 (0.0%)
 ```
 
-Run it again and the pages come back as `not modified 3`, and the 60 records as `seen before`.
+Run it again and the pages come back as `not modified 3`, and the 60 records as `unchanged`.
 
 If something else already uses port 27017, start MongoDB on another port and point Driftwatch at it:
 
@@ -62,13 +66,15 @@ export DRIFTWATCH_MONGO_URI=mongodb://localhost:27018
 | `driftwatch fetch <source>` | Fetch the URLs and store raw pages |
 | `driftwatch extract <source>` | Extract records from the latest raw copy of each URL |
 | `driftwatch run <source>` | `fetch`, then `extract` |
+| `driftwatch report <source>` | Show the last run's report (`--last N` for more) |
+| `driftwatch changes <source>` | Show the latest record changes (`--limit N`, default 20) |
 
-Options: `--limit N` fetches only the first N URLs (`fetch`, `run`). `--sources-dir PATH` reads configs from another folder.
+Options: `--limit N` fetches only the first N URLs (`fetch`, `run`). `--accept-changes` saves a run that would be held back (`extract`, `run`). `--sources-dir PATH` reads configs from another folder.
 
 Exit codes:
 
-- `0`: every URL ended as ok, not modified or not found, and extraction had no failed pages, no drift and quarantine within the limit.
-- `1`: anything was blocked, errored, skipped or disallowed by robots.txt, or extraction found drift, unreadable pages or too much quarantine.
+- `0`: every URL ended as ok, not modified or not found, and extraction had no failed pages, no drift, nothing held back and quarantine within the limit.
+- `1`: anything was blocked, errored, skipped or disallowed by robots.txt, or extraction found drift, unreadable pages, too much quarantine or suspiciously many changes.
 - `2`: the config or setup is invalid, including a MongoDB that can't be reached.
 
 ### Settings
@@ -102,6 +108,8 @@ extract:
   item_selector: article.product_pod   # one match per record
   key: [url]                  # fields that identify a record across runs
   max_quarantine_ratio: 0.05  # fail the run if more than 5% of items are rejected
+  max_changed_ratio: 0.5      # hold the run back if more than half the records changed
+  max_gone_ratio: 0.5         # or if more than half of them vanished
   fields:
     url:
       selector: h3 a          # CSS, relative to the item; omit to read the item itself
@@ -125,7 +133,7 @@ Unknown fields are rejected, so a typo can't be silently ignored. Selectors, pat
 
 - [x] **Sprint 1:** project setup, config validation, polite fetching, raw storage, CLI, tests, CI
 - [x] **Sprint 2:** HTML parsing, config-driven extraction, validation and quarantine, MongoDB storage, first end-to-end run
-- [ ] **Sprint 3:** versioning, change detection, deduplication, run reports with health checks
+- [x] **Sprint 3:** versioning, change detection, deduplication, run reports with health checks
 - [ ] **Sprint 4:** PDF extraction, real source packs (Hacker News jobs via API, an EU regulatory source)
 - [ ] **Sprint 5:** LLM-assisted extraction with grounding checks, accuracy evaluation
 - [ ] **Sprint 6:** Docker, GCP Cloud Run jobs, cloud blob storage, deploy pipeline
@@ -134,7 +142,8 @@ Unknown fields are rejected, so a typo can't be silently ignored. Selectors, pat
 
 ```
 driftwatch/
-  cli.py            typer app: `sources`, `fetch`, `extract`, `run`
+  cli.py            typer app with all commands
+  report.py         RunReport and the text the CLI prints
   config.py         SourceConfig + Settings (pydantic), YAML loading
   models.py         FetchOutcome, FetchResult, RawDocument
   errors.py         exception classes
@@ -145,16 +154,23 @@ driftwatch/
     classify.py     HTTP response -> FetchOutcome
     client.py       HttpFetcher: retries, backoff, conditional requests
     runner.py       one fetch run: fetch, store, count
+    summary.py      FetchSummary
   extract/
     spec.py         ExtractConfig + FieldSpec, checked at load time
     html.py         charset decoding, items and raw field values
     validate.py     type conversion, rules, quarantine reasons, drift
     runner.py       one extract run: latest raw pages -> records + quarantine
+    summary.py      ExtractSummary
+  track/
+    diff.py         old values vs new values -> kind of change
+    versions.py     version numbers, vanished records
+    health.py       limits on how much may change in one run
   store/
     blobs.py        BlobStore protocol, LocalBlobStore, raw index
     state.py        ETag / Last-Modified per URL, StateStore protocol
-    records.py      Record, QuarantinedRecord, RecordStore protocol
-    mongo.py        MongoStore: records, quarantine, fetch_state
+    records.py      Record, RecordVersion, QuarantinedRecord, RecordStore protocol
+    documents.py    objects <-> MongoDB documents
+    mongo.py        MongoStore: every read and write
 sources/            one YAML file per website
 tests/unit/         offline tests (httpx.MockTransport, fake clock, in-memory store)
 tests/integration/  MongoStore against a real MongoDB
@@ -165,10 +181,10 @@ Data written at runtime (ignored by git):
 
 ```
 data/raw/{source}/{sha256[:2]}/{sha256}.{ext}   raw response bodies
-data/raw/{source}/index.jsonl                   one line per stored URL
+data/raw/{source}/index.jsonl                   one line per downloaded or confirmed URL
 ```
 
-MongoDB collections: `records`, `quarantine` and `fetch_state`. See [MongoDB storage](docs/concepts/mongodb-storage.md).
+MongoDB collections: `records`, `record_versions`, `quarantine`, `fetch_state` and `runs`. See [MongoDB storage](docs/concepts/mongodb-storage.md).
 
 ## Design notes
 
@@ -176,6 +192,7 @@ MongoDB collections: `records`, `quarantine` and `fetch_state`. See [MongoDB sto
 - [Retries and backoff](docs/concepts/retries-and-backoff.md)
 - [Raw storage](docs/concepts/raw-storage.md)
 - [Extraction and validation](docs/concepts/extraction-and-validation.md)
+- [Change tracking](docs/concepts/change-tracking.md)
 - [MongoDB storage](docs/concepts/mongodb-storage.md)
 
 ## Development

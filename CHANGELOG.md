@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.3.0] - 2026-12-22 - Sprint 3: versions, change tracking and run reports
+
+### Added
+
+- Version history: the first sighting of a record and every difference after it is kept in `record_versions`, with old and new values.
+- Change detection with the kinds `new`, `changed`, `config` (the extract block was edited), `gone` and `returned`.
+- Records that vanish from the site are marked with `gone_at`, but only when one complete fetch run proves it. They are never deleted.
+- Runs where too many records changed or vanished are held back: nothing is written to `records`, and the command exits `1`. Limits are `max_changed_ratio` and `max_gone_ratio` (default 0.5), and `--accept-changes` overrides them.
+- A report for every run in the `runs` collection.
+- `driftwatch report` and `driftwatch changes` commands.
+- Concept doc on change tracking.
+
+### Changed
+
+- The same item listed twice with identical values is merged into one record. Copies that disagree are still quarantined.
+- A `304` response adds a raw index line, so records from unchanged pages get a fresh `fetched_at`.
+- Raw index lines and history entries carry the `run_id` of their run.
+- The extract summary shows `new`, `changed` and `unchanged` instead of `new` and `seen before`.
+
+### Upgrading
+
+- Records saved by 0.2.0 have no version. The first extraction makes them version 1 and counts them as `new` once.
+- Raw index lines from 0.2.0 have no `run_id`, so nothing can be marked `gone` until every URL has been fetched again.
+
 ## [0.2.0] - 2026-12-21 - Sprint 2: extraction, validation and MongoDB
 
 ### Added

@@ -1,6 +1,6 @@
 name: books_toscrape
 description: Book listings from books.toscrape.com, a site built for scraping practice
-user_agent: "DriftwatchBot/0.2 (+https://github.com/egionxerxa/driftwatch)"
+user_agent: "DriftwatchBot/0.3 (+https://github.com/egionxerxa/driftwatch)"
 urls:
   - https://books.toscrape.com/catalogue/page-1.html
   - https://books.toscrape.com/catalogue/page-2.html

@@ -42,7 +42,7 @@ The `fetch_state` collection in MongoDB (see [MongoDB storage](mongodb-storage.m
 
 ## Trade-offs
 
-- Old versions are never deleted, so disk use only grows. Cleanup belongs with versioning in Sprint 3.
+- Old versions are never deleted, so disk use only grows. That's on purpose: every entry in `record_versions` names the raw page it came from, and deleting that page would delete the proof.
 - `index.jsonl` is still a local file outside `BlobStore`. Fetch state moved to MongoDB in Sprint 2; the index follows when blobs move to cloud storage in Sprint 6.
 - The index grows by one line per URL per run, even when nothing changed. That is the price of knowing when each page was last confirmed.
 
