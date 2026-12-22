@@ -1,6 +1,7 @@
 """Tests for a full fetch run: storage, index, state and summary counts."""
 
 import random
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -50,6 +51,7 @@ async def run(
     data_dir: Path,
     store: InMemoryStore,
     limit: int | None = None,
+    run_id: str | None = None,
 ) -> FetchSummary:
     clock = FakeClock()
     return await run_fetch(
@@ -57,6 +59,7 @@ async def run(
         data_dir,
         store,
         limit=limit,
+        run_id=run_id,
         transport=httpx.MockTransport(site.handler),
         clock=clock,
         sleep=clock.sleep,
@@ -91,19 +94,54 @@ async def test_duplicate_content_is_stored_once_but_indexed_per_url(
     assert sorted(d.url for d in RawIndex(tmp_path, "demo").read()) == [first, second]
 
 
-async def test_second_run_sends_etag_and_stores_nothing_on_304(
+async def test_304_stores_nothing_but_confirms_the_copy_we_have(
     tmp_path: Path, store: InMemoryStore
 ) -> None:
     url = f"{LOCAL}/jobs"
     page = httpx.Response(200, text="<p>jobs</p>", headers={**HTML, "ETag": '"v1"'})
-    await run(Site({url: page}), make_config(url), tmp_path, store)
+    await run(Site({url: page}), make_config(url), tmp_path, store, run_id="first")
 
+    between_runs = datetime.now(UTC)
     second_site = Site({url: httpx.Response(304)})
-    summary = await run(second_site, make_config(url), tmp_path, store)
+    summary = await run(second_site, make_config(url), tmp_path, store, run_id="second")
     assert second_site.requests[0].headers["If-None-Match"] == '"v1"'
     assert summary.counts[FetchOutcome.NOT_MODIFIED] == 1
     assert summary.stored_new == 0
-    assert len(RawIndex(tmp_path, "demo").read()) == 1
+    downloaded, confirmed = RawIndex(tmp_path, "demo").read()
+    assert (downloaded.run_id, confirmed.run_id) == ("first", "second")
+    assert confirmed.blob_key == downloaded.blob_key
+    assert downloaded.fetched_at <= between_runs <= confirmed.fetched_at
+
+
+async def test_no_conditional_request_when_validators_describe_an_older_copy(
+    tmp_path: Path, store: InMemoryStore
+) -> None:
+    url = f"{LOCAL}/jobs"
+    old = httpx.Response(200, text="old", headers={**HTML, "ETag": '"v1"'})
+    await run(Site({url: old}), make_config(url), tmp_path, store)
+    old_validators = store.validators["demo"][url]
+    await run(Site({url: httpx.Response(200, text="new")}), make_config(url), tmp_path, store)
+    store.validators["demo"][url] = old_validators
+
+    site = Site({url: old})
+    await run(site, make_config(url), tmp_path, store)
+    assert "If-None-Match" not in site.requests[0].headers
+
+
+async def test_unrequested_304_confirms_nothing(tmp_path: Path, store: InMemoryStore) -> None:
+    url = f"{LOCAL}/jobs"
+    await run(Site({url: httpx.Response(304)}), make_config(url), tmp_path, store)
+    assert RawIndex(tmp_path, "demo").read() == []
+
+
+async def test_every_page_of_a_run_shares_a_run_id(tmp_path: Path, store: InMemoryStore) -> None:
+    urls = [f"{LOCAL}/{n}" for n in range(3)]
+    site = Site({url: httpx.Response(200, text=url, headers=HTML) for url in urls})
+    await run(site, make_config(*urls), tmp_path, store)
+    await run(site, make_config(*urls), tmp_path, store)
+    run_ids = [document.run_id for document in RawIndex(tmp_path, "demo").read()]
+    assert len(set(run_ids[:3])) == len(set(run_ids[3:])) == 1
+    assert run_ids[0] != run_ids[3]
 
 
 async def test_no_conditional_request_when_raw_copy_is_gone(

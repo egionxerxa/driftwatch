@@ -44,9 +44,10 @@ class FetchResult(BaseModel):
 
 
 class RawDocument(BaseModel):
-    """One stored raw response, as written to index.jsonl.
+    """One raw page as seen by one fetch run, as written to index.jsonl.
 
-    final_url is where redirects ended; lines written before it existed load as None.
+    fetched_at is when the server last sent or confirmed this content, and final_url is
+    where redirects ended. Lines written before final_url or run_id existed load as None.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -59,6 +60,7 @@ class RawDocument(BaseModel):
     blob_key: str
     size_bytes: int = Field(ge=0)
     fetched_at: AwareDatetime
+    run_id: str | None = None
 
     @property
     def page_url(self) -> str:

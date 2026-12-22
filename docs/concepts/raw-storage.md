@@ -34,17 +34,17 @@ The two-character folder (`sha256[:2]`) spreads files over 256 directories, as g
 
 ## Finding what was fetched
 
-Blob names don't say which URL they came from, so `RawIndex` appends one JSON line per stored URL to `data/raw/{source}/index.jsonl` (URL, final URL after redirects, hash, blob key, size, content type, fetch time). A crash can damage at most the last line. Extraction uses the newest line for each URL.
+Blob names don't say which URL they came from, so `RawIndex` appends one JSON line per downloaded or confirmed URL to `data/raw/{source}/index.jsonl` (URL, final URL after redirects, hash, blob key, size, content type, fetch time, run ID). A `304` adds a line for the copy we already have, with the new fetch time, so "confirmed unchanged today" is recorded. A crash can damage at most the last line. Extraction uses the newest line for each URL.
 
 ## Conditional requests
 
-The `fetch_state` collection in MongoDB (see [MongoDB storage](mongodb-storage.md)) remembers each URL's `ETag`, `Last-Modified` and blob key. On the next run, these are sent as `If-None-Match` and `If-Modified-Since`, and an unchanged page comes back as `304` with no body. They're only sent if the blob still exists (`validators_for()`). Otherwise a deleted `data/raw` would give us 304s forever with no copy on disk.
+The `fetch_state` collection in MongoDB (see [MongoDB storage](mongodb-storage.md)) remembers each URL's `ETag`, `Last-Modified` and blob key. On the next run, these are sent as `If-None-Match` and `If-Modified-Since`, and an unchanged page comes back as `304` with no body. They're only sent if they describe the newest indexed copy and its blob still exists (`stored_copy()`). Otherwise a deleted `data/raw` would give us 304s forever with no copy on disk.
 
 ## Trade-offs
 
 - Old versions are never deleted, so disk use only grows. Cleanup belongs with versioning in Sprint 3.
 - `index.jsonl` is still a local file outside `BlobStore`. Fetch state moved to MongoDB in Sprint 2; the index follows when blobs move to cloud storage in Sprint 6.
-- A `304 Not Modified` doesn't add an index line, so a page confirmed unchanged today still shows the old fetch time. Versioning in Sprint 3 will record that.
+- The index grows by one line per URL per run, even when nothing changed. That is the price of knowing when each page was last confirmed.
 
 ## Interview questions
 

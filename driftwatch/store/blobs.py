@@ -101,6 +101,7 @@ def save_raw(
     content_type: str | None,
     fetched_at: datetime,
     final_url: str | None = None,
+    run_id: str | None = None,
 ) -> tuple[RawDocument, bool]:
     """Store a response body once per unique content; return its record and whether it was new."""
     digest = sha256_hex(body)
@@ -115,12 +116,13 @@ def save_raw(
         blob_key=key,
         size_bytes=len(body),
         fetched_at=fetched_at,
+        run_id=run_id,
     )
     return document, is_new
 
 
 class RawIndex:
-    """Append-only JSON Lines file listing every stored document for one source."""
+    """Append-only JSON Lines file of every page downloaded or confirmed for one source."""
 
     def __init__(self, data_dir: Path, source: str) -> None:
         self.path = data_dir / "raw" / source / "index.jsonl"
@@ -143,3 +145,7 @@ class RawIndex:
             return [RawDocument.model_validate_json(line) for line in lines if line]
         except (OSError, ValidationError) as exc:
             raise StorageError(f"could not read raw index {self.path}: {exc}") from exc
+
+    def latest(self) -> dict[str, RawDocument]:
+        """The newest document for each URL."""
+        return {document.url: document for document in self.read()}

@@ -125,16 +125,27 @@ def test_final_url_is_kept_and_used_as_page_url(tmp_path: Path) -> None:
     assert document.page_url == "https://a.com/new"
 
 
-def test_index_lines_without_final_url_still_load(tmp_path: Path) -> None:
+def test_index_lines_without_final_url_or_run_id_still_load(tmp_path: Path) -> None:
     document, _ = save_raw(
         LocalBlobStore(tmp_path), "demo", "https://a.com/", PAGE, "text/html", FETCHED_AT
     )
     index = RawIndex(tmp_path, "demo")
     index.path.parent.mkdir(parents=True, exist_ok=True)
-    index.path.write_text(document.model_dump_json(exclude={"final_url"}) + "\n", "utf-8")
+    index.path.write_text(document.model_dump_json(exclude={"final_url", "run_id"}) + "\n", "utf-8")
     [loaded] = index.read()
     assert loaded.final_url is None
+    assert loaded.run_id is None
     assert loaded.page_url == "https://a.com/"
+
+
+def test_latest_keeps_the_newest_document_per_url(tmp_path: Path) -> None:
+    index = RawIndex(tmp_path, "demo")
+    for body in (b"old", b"new"):
+        document, _ = save_raw(
+            LocalBlobStore(tmp_path), "demo", "https://a.com/", body, "text/html", FETCHED_AT
+        )
+        index.append(document)
+    assert index.latest() == {"https://a.com/": document}
 
 
 def test_corrupt_index_line_fails_loudly(tmp_path: Path) -> None:

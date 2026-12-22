@@ -123,7 +123,7 @@ def latest_documents(
     config: SourceConfig, index: RawIndex, summary: ExtractSummary
 ) -> list[RawDocument]:
     """The newest index entry for each configured URL, in config order."""
-    latest = {document.url: document for document in index.read()}
+    latest = index.latest()
     documents = []
     for url in (str(u) for u in config.urls):
         if url in latest:
