@@ -14,6 +14,7 @@ from driftwatch.fetch.runner import FetchSummary, run_fetch
 from driftwatch.log import setup_logging
 from driftwatch.models import FetchOutcome
 from driftwatch.store.mongo import MongoStore
+from driftwatch.track.diff import ChangeKind
 
 EXIT_PROBLEMS = 1
 EXIT_CONFIG_ERROR = 2
@@ -149,12 +150,16 @@ def format_summary(summary: FetchSummary) -> str:
 
 def format_extract_summary(summary: ExtractSummary) -> str:
     """The human-readable run summary printed after an extraction."""
+    changes = summary.changes
     lines = [
         f"Driftwatch extract  source={summary.source}",
         f"  pages {summary.pages} | records {summary.records} "
-        f"(new {summary.records_new}, seen before {summary.records_seen_before}) | "
+        f"(new {changes[ChangeKind.NEW]}, changed {changes[ChangeKind.CHANGED]}, "
+        f"unchanged {changes[ChangeKind.UNCHANGED]}) | "
         f"quarantined {summary.quarantined} ({summary.quarantine_ratio:.1%})",
     ]
+    if changes[ChangeKind.CONFIG]:
+        lines.append(f"  {changes[ChangeKind.CONFIG]} records differ because the config was edited")
     if summary.duplicates_merged:
         lines.append(f"  merged {summary.duplicates_merged} identical duplicates")
     if summary.missing_raw:

@@ -1,7 +1,7 @@
 """Runs one extraction of a source: latest raw page per URL -> records and quarantine."""
 
 import logging
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,7 +21,9 @@ from driftwatch.extract.validate import (
 from driftwatch.log import kv
 from driftwatch.models import RawDocument
 from driftwatch.store.blobs import BlobStore, LocalBlobStore, RawIndex
-from driftwatch.store.records import QuarantinedRecord, Record, RecordStore
+from driftwatch.store.records import Identity, QuarantinedRecord, Record, RecordStore
+from driftwatch.track.diff import ChangeKind
+from driftwatch.track.versions import next_version
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +38,7 @@ class ExtractSummary:
     max_quarantine_ratio: float
     pages: int = 0
     missing_raw: int = 0
-    records_new: int = 0
-    records_seen_before: int = 0
+    changes: Counter[ChangeKind] = field(default_factory=Counter)
     duplicates_merged: int = 0
     quarantined: int = 0
     failed_pages: list[tuple[str, str]] = field(default_factory=list)
@@ -45,7 +46,7 @@ class ExtractSummary:
 
     @property
     def records(self) -> int:
-        return self.records_new + self.records_seen_before
+        return self.changes.total()
 
     @property
     def quarantine_ratio(self) -> float:
@@ -104,12 +105,14 @@ def run_extract(
         for item in group:
             invalid = _duplicate(item, spec, len(group))
             quarantined.append(_quarantine(config.name, item.document, invalid, extracted_at))
-    records = [_record(config.name, f, extracted_at) for f in unique]
+    current = store.load_current(config.name)
+    config_hash = spec.fingerprint()
+    records = [_record(config.name, f, config_hash, extracted_at) for f in unique]
+    versions = [next_version(record, current.get(record.identity)) for record in records]
 
-    counts = store.save_records(records)
+    store.save_versions(versions)
     store.save_quarantined(quarantined)
-    summary.records_new = counts.new
-    summary.records_seen_before = counts.seen_before
+    summary.changes.update(version.change.kind for version in versions)
     summary.quarantined = len(quarantined)
     return summary
 
@@ -168,7 +171,7 @@ def merge_duplicates(found: list[_Found]) -> tuple[list[_Found], list[list[_Foun
 
     Identical copies are the same item listed twice, so the most recently fetched one is kept.
     """
-    groups: dict[tuple[tuple[str, str], ...], list[_Found]] = defaultdict(list)
+    groups: dict[Identity, list[_Found]] = defaultdict(list)
     for item in found:
         groups[tuple(item.key.items())].append(item)
     unique: list[_Found] = []
@@ -192,12 +195,13 @@ def _duplicate(found: _Found, spec: ExtractConfig, count: int) -> InvalidItem:
     return InvalidItem(found.item.position, raw, (problem,))
 
 
-def _record(source: str, found: _Found, extracted_at: datetime) -> Record:
+def _record(source: str, found: _Found, config_hash: str, extracted_at: datetime) -> Record:
     return Record(
         source=source,
         key=found.key,
         url=found.document.url,
         values=found.item.values,
+        config_hash=config_hash,
         raw_sha256=found.document.sha256,
         fetched_at=found.document.fetched_at,
         extracted_at=extracted_at,

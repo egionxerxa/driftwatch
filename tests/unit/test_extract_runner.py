@@ -12,6 +12,7 @@ from driftwatch.errors import ConfigError
 from driftwatch.extract.runner import run_extract
 from driftwatch.extract.validate import Problem
 from driftwatch.store.blobs import LocalBlobStore, RawIndex, save_raw
+from driftwatch.track.diff import ChangeKind, FieldChange
 from tests.fakes import InMemoryStore
 
 PRODUCTS = (Path(__file__).parents[1] / "fixtures" / "html" / "products.html").read_bytes()
@@ -67,7 +68,7 @@ def test_fixture_page_gives_records_and_quarantine(tmp_path: Path, store: InMemo
     store_page(tmp_path, url)
     summary = run_extract(make_config(url), tmp_path, store, now=NOW)
 
-    assert (summary.pages, summary.records_new, summary.quarantined) == (1, 2, 1)
+    assert (summary.pages, summary.changes[ChangeKind.NEW], summary.quarantined) == (1, 2, 1)
     assert summary.succeeded is True
     record = next(r for r in store.records.values() if r.values["title"] == "A Light in the Attic")
     assert record.key == {"url": f"{SHOP}/catalogue/a-light-in-the-attic_1000/index.html"}
@@ -92,7 +93,7 @@ def test_second_run_sees_the_same_records_again(tmp_path: Path, store: InMemoryS
     store_page(tmp_path, url)
     run_extract(make_config(url), tmp_path, store)
     summary = run_extract(make_config(url), tmp_path, store)
-    assert (summary.records_new, summary.records_seen_before) == (0, 2)
+    assert summary.changes == {ChangeKind.UNCHANGED: 2}
     assert len(store.records) == 2
     assert len(store.quarantine) == 1
 
@@ -171,7 +172,7 @@ def test_undecodable_page_fails_without_stopping_the_run(
     [(url, reason)] = summary.failed_pages
     assert url == bad
     assert "not valid utf-8" in reason
-    assert summary.records_new == 2
+    assert summary.changes[ChangeKind.NEW] == 2
 
 
 def test_drift_fails_the_run(tmp_path: Path, store: InMemoryStore) -> None:
@@ -190,3 +191,25 @@ def test_source_without_extract_block_is_a_config_error(
     )
     with pytest.raises(ConfigError, match="no extract block"):
         run_extract(config, tmp_path, store)
+
+
+def test_a_changed_price_adds_a_version(tmp_path: Path, store: InMemoryStore) -> None:
+    url = f"{SHOP}/catalogue/index.html"
+    store_page(tmp_path, url)
+    run_extract(make_config(url), tmp_path, store)
+    store_page(tmp_path, url, body=PRODUCTS.replace(b"51.77", b"49.99"), fetched_at=NOW)
+    summary = run_extract(make_config(url), tmp_path, store)
+
+    assert summary.changes == {ChangeKind.CHANGED: 1, ChangeKind.UNCHANGED: 1}
+    [first, second] = next(v for v in store.versions.values() if len(v) == 2)
+    assert (first.version, second.version) == (1, 2)
+    assert second.change.fields == (FieldChange("price", Decimal("51.77"), Decimal("49.99")),)
+
+
+def test_reading_another_field_is_a_config_change(tmp_path: Path, store: InMemoryStore) -> None:
+    url = f"{SHOP}/catalogue/index.html"
+    store_page(tmp_path, url)
+    run_extract(make_config(url), tmp_path, store)
+    fields = {**FIELDS, "sku": {"attr": "data-sku"}}
+    summary = run_extract(make_config(url, extract={"fields": fields}), tmp_path, store)
+    assert summary.changes == {ChangeKind.CONFIG: 2}

@@ -6,7 +6,8 @@ Records, quarantined items and fetch state live in one MongoDB database (`DRIFTW
 
 | Collection | One document per | Unique on |
 |---|---|---|
-| `records` | valid item | `source`, `key` |
+| `records` | valid item, current values | `source`, `key` |
+| `record_versions` | difference in a record | `source`, `key`, `version` |
 | `quarantine` | rejected item | `source`, `url`, `raw_sha256`, `position` |
 | `fetch_state` | fetched URL | `source`, `url` |
 
@@ -18,12 +19,24 @@ A record looks like this:
   "key": {"url": "https://books.toscrape.com/catalogue/a-light-in-the-attic_1000/index.html"},
   "url": "https://books.toscrape.com/catalogue/page-1.html",
   "values": {"title": "A Light in the Attic", "price": {"$numberDecimal": "51.77"}},
+  "version": 2,
+  "config_hash": "…",
   "raw_sha256": "…",
   "first_seen_at": "…",
   "fetched_at": "…",
   "extracted_at": "…"
 }
 ```
+
+## Versions
+
+`records` holds the current values. `record_versions` keeps one document for the first sighting and one for every difference after it, with the full values, the raw page they came from, a `kind` (`new`, `changed` or `config`) and the old and new value of each field that differs. An unchanged record only gets fresh timestamps in `records`.
+
+`next_version()` (`driftwatch/track/versions.py`) picks the number. History is written before the current record. There is no transaction, because MongoDB only supports those on a replica set. If a run dies between the two writes, the record still has its old version, so the next run finds the same difference and writes the same version number again.
+
+One gap remains: if the site changes back before that next run, the history keeps an entry one above the record's own version, until the next difference replaces it.
+
+Records saved before 0.3.0 have no version. They become version 1 on the next extraction, are counted as new once, and keep their `first_seen_at`.
 
 ## Every write is an upsert
 
@@ -52,7 +65,7 @@ Keeping download time and processing time apart means re-extracting yesterday's 
 
 ## Protocols
 
-The fetcher needs a `StateStore` (`load_validators`, `save_validators`) and the extractor needs a `RecordStore` (`save_records`, `save_quarantined`). `MongoStore` implements both; tests use `InMemoryStore` from `tests/fakes.py`, which has the same uniqueness rules. The integration tests in `tests/integration/` run the real `MongoStore` when `DRIFTWATCH_TEST_MONGO_URI` is set, as CI does.
+The fetcher needs a `StateStore` (`load_validators`, `save_validators`) and the extractor needs a `RecordStore` (`load_current`, `save_versions`, `save_quarantined`). `MongoStore` implements both; tests use `InMemoryStore` from `tests/fakes.py`, which has the same uniqueness rules. The integration tests in `tests/integration/` run the real `MongoStore` when `DRIFTWATCH_TEST_MONGO_URI` is set, as CI does.
 
 ## Failure handling
 

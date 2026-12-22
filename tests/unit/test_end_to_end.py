@@ -9,6 +9,7 @@ import httpx
 from driftwatch.config import SourceConfig, load_source
 from driftwatch.extract.runner import run_extract
 from driftwatch.fetch.runner import run_fetch
+from driftwatch.track.diff import ChangeKind
 from tests.fakes import FakeClock, InMemoryStore
 
 REPO = Path(__file__).parents[2]
@@ -44,7 +45,7 @@ async def test_books_page_end_to_end(tmp_path: Path) -> None:
     extracted = run_extract(config, tmp_path, store)
 
     assert fetched.succeeded and extracted.succeeded
-    assert (extracted.records_new, extracted.quarantined) == (20, 0)
+    assert (extracted.changes[ChangeKind.NEW], extracted.quarantined) == (20, 0)
     first = store.records[
         (
             "books_toscrape",

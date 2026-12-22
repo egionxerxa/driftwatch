@@ -1,12 +1,15 @@
-"""Extracted records and quarantined items, and the store that keeps them."""
+"""Records, their versions and quarantined items, and the store that keeps them."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
 from driftwatch.extract.html import RawItem
 from driftwatch.extract.validate import FieldProblem, Value
+from driftwatch.track.diff import Change, Snapshot
+
+Identity = tuple[tuple[str, str], ...]
 
 
 @dataclass(frozen=True)
@@ -20,9 +23,37 @@ class Record:
     key: dict[str, str]
     url: str
     values: dict[str, Value | None]
+    config_hash: str
     raw_sha256: str
     fetched_at: datetime
     extracted_at: datetime
+
+    @property
+    def identity(self) -> Identity:
+        """The key in a hashable form."""
+        return tuple(self.key.items())
+
+    @property
+    def snapshot(self) -> Snapshot:
+        """The part of the record that is compared between runs."""
+        return Snapshot(self.values, self.config_hash)
+
+
+@dataclass(frozen=True)
+class StoredRecord:
+    """What the store currently holds for one record."""
+
+    version: int
+    snapshot: Snapshot
+
+
+@dataclass(frozen=True)
+class RecordVersion:
+    """A record with its version number and how it differs from the version before."""
+
+    record: Record
+    version: int
+    change: Change
 
 
 @dataclass(frozen=True)
@@ -38,19 +69,15 @@ class QuarantinedRecord:
     quarantined_at: datetime
 
 
-@dataclass(frozen=True)
-class SaveCounts:
-    """How many saved records were new and how many had been seen before."""
-
-    new: int = 0
-    seen_before: int = 0
-
-
 class RecordStore(Protocol):
     """Where records and quarantined items are written."""
 
-    def save_records(self, records: Sequence[Record]) -> SaveCounts:
-        """Insert or update records by source and key."""
+    def load_current(self, source: str) -> Mapping[Identity, StoredRecord]:
+        """The current version of every record of the source."""
+        ...
+
+    def save_versions(self, versions: Sequence[RecordVersion]) -> None:
+        """Add a history entry for each difference and make every record current."""
         ...
 
     def save_quarantined(self, items: Sequence[QuarantinedRecord]) -> None:

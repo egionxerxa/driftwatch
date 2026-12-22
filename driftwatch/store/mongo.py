@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import TracebackType
-from typing import Any, Self
+from typing import Any, Self, cast
 
 from bson.decimal128 import Decimal128
 from pymongo import ASCENDING, MongoClient, UpdateOne
@@ -15,21 +15,29 @@ from pymongo.results import BulkWriteResult
 
 from driftwatch.errors import StorageError
 from driftwatch.extract.validate import Value
-from driftwatch.store.records import QuarantinedRecord, Record, SaveCounts
+from driftwatch.store.records import (
+    Identity,
+    QuarantinedRecord,
+    Record,
+    RecordVersion,
+    StoredRecord,
+)
 from driftwatch.store.state import Validators
+from driftwatch.track.diff import Change, ChangeKind, Snapshot
 
 Document = dict[str, Any]
 
 CONNECT_TIMEOUT_MS = 5000
 INDEXES = {
     "records": ("source", "key"),
+    "record_versions": ("source", "key", "version"),
     "quarantine": ("source", "url", "raw_sha256", "position"),
     "fetch_state": ("source", "url"),
 }
 
 
 class MongoStore:
-    """Records, quarantine and fetch state in one MongoDB database."""
+    """Records, versions, quarantine and fetch state in one MongoDB database."""
 
     def __init__(self, client: MongoClient[Document], db_name: str) -> None:
         self._client = client
@@ -69,28 +77,50 @@ class MongoStore:
     ) -> None:
         self.close()
 
-    def save_records(self, records: Sequence[Record]) -> SaveCounts:
-        operations = [
+    def load_current(self, source: str) -> dict[Identity, StoredRecord]:
+        """Records saved before versioning have no version and are treated as not stored."""
+        query = {"source": source, "version": {"$exists": True}}
+        try:
+            documents = list(self._db["records"].find(query))
+        except PyMongoError as exc:
+            raise StorageError(f"could not read records for {source}: {exc}") from exc
+        return {
+            tuple(doc["key"].items()): StoredRecord(
+                version=doc["version"],
+                snapshot=Snapshot(
+                    {name: from_bson(value) for name, value in doc["values"].items()},
+                    doc["config_hash"],
+                ),
+            )
+            for doc in documents
+        }
+
+    def save_versions(self, versions: Sequence[RecordVersion]) -> None:
+        """History goes first: after a crash in between, the next run writes the same version."""
+        history = [
             UpdateOne(
-                {"source": record.source, "key": record.key},
+                {"source": v.record.source, "key": v.record.key, "version": v.version},
+                {"$set": {**_record_fields(v.record), **_change_fields(v.change)}},
+                upsert=True,
+            )
+            for v in versions
+            if v.change.kind is not ChangeKind.UNCHANGED
+        ]
+        current = [
+            UpdateOne(
+                {"source": v.record.source, "key": v.record.key},
                 {
-                    "$set": {
-                        "url": record.url,
-                        "values": {k: to_bson(v) for k, v in record.values.items()},
-                        "raw_sha256": record.raw_sha256,
-                        "fetched_at": record.fetched_at,
-                        "extracted_at": record.extracted_at,
-                    },
-                    "$setOnInsert": {"first_seen_at": record.fetched_at},
+                    "$set": {**_record_fields(v.record), "version": v.version},
+                    "$setOnInsert": {"first_seen_at": v.record.fetched_at},
                 },
                 upsert=True,
             )
-            for record in records
+            for v in versions
         ]
-        if not operations:
-            return SaveCounts()
-        result = self._write("records", operations)
-        return SaveCounts(new=result.upserted_count, seen_before=result.matched_count)
+        if history:
+            self._write("record_versions", history)
+        if current:
+            self._write("records", current)
 
     def save_quarantined(self, items: Sequence[QuarantinedRecord]) -> None:
         operations = [
@@ -157,6 +187,28 @@ class MongoStore:
             raise StorageError(f"could not write to {collection}: {exc}") from exc
 
 
+def _record_fields(record: Record) -> Document:
+    """The fields a current record and a history entry have in common."""
+    return {
+        "url": record.url,
+        "values": {name: to_bson(value) for name, value in record.values.items()},
+        "config_hash": record.config_hash,
+        "raw_sha256": record.raw_sha256,
+        "fetched_at": record.fetched_at,
+        "extracted_at": record.extracted_at,
+    }
+
+
+def _change_fields(change: Change) -> Document:
+    """Why a history entry exists, with old and new values per field."""
+    return {
+        "kind": str(change.kind),
+        "changes": [
+            {"field": c.field, "old": to_bson(c.old), "new": to_bson(c.new)} for c in change.fields
+        ],
+    }
+
+
 def to_bson(value: Value | None) -> Any:
     """Decimals keep their exact digits as Decimal128; dates become midnight UTC."""
     if isinstance(value, Decimal):
@@ -164,3 +216,12 @@ def to_bson(value: Value | None) -> Any:
     if isinstance(value, date):
         return datetime(value.year, value.month, value.day, tzinfo=UTC)
     return value
+
+
+def from_bson(value: Any) -> Value | None:
+    """The reverse of to_bson, so stored and extracted values compare equal."""
+    if isinstance(value, Decimal128):
+        return value.to_decimal()
+    if isinstance(value, datetime):
+        return value.date()
+    return cast(Value | None, value)

@@ -12,8 +12,10 @@ from bson.decimal128 import Decimal128
 from driftwatch.errors import StorageError
 from driftwatch.extract.validate import FieldProblem, Problem
 from driftwatch.store.mongo import MongoStore
-from driftwatch.store.records import QuarantinedRecord, Record
+from driftwatch.store.records import QuarantinedRecord, Record, RecordVersion
 from driftwatch.store.state import Validators
+from driftwatch.track.diff import ChangeKind
+from driftwatch.track.versions import next_version
 
 MONGO_URI = os.environ.get("DRIFTWATCH_TEST_MONGO_URI")
 
@@ -39,29 +41,71 @@ def record(price: str, at: datetime = T1) -> Record:
         key={"url": "https://shop.example/a"},
         url="https://shop.example/",
         values={"price": Decimal(price), "published": date(2026, 1, 2), "stock": None},
+        config_hash="config-1",
         raw_sha256=SHA,
         fetched_at=at,
         extracted_at=at,
     )
 
 
-def test_records_are_upserted_by_source_and_key(store: MongoStore) -> None:
-    assert store.save_records([record("51.77")]).new == 1
-    counts = store.save_records([record("49.99", at=T2)])
-    assert (counts.new, counts.seen_before) == (0, 1)
-    [doc] = store.collection("records").find()
-    assert doc["values"]["price"] == Decimal128("49.99")
-    assert doc["first_seen_at"] == T1
-    assert doc["fetched_at"] == T2
+def save(store: MongoStore, new: Record) -> RecordVersion:
+    version = next_version(new, store.load_current(new.source).get(new.identity))
+    store.save_versions([version])
+    return version
 
 
-def test_values_keep_exact_decimals_and_dates(store: MongoStore) -> None:
-    store.save_records([record("0.10")])
+def test_a_change_updates_the_record_and_adds_history(store: MongoStore) -> None:
+    save(store, record("51.77"))
+    save(store, record("49.99", at=T2))
+    [current] = store.collection("records").find()
+    assert current["values"]["price"] == Decimal128("49.99")
+    assert current["version"] == 2
+    assert (current["first_seen_at"], current["fetched_at"]) == (T1, T2)
+
+    first, second = store.collection("record_versions").find().sort("version")
+    assert (first["version"], first["kind"], first["changes"]) == (1, "new", [])
+    assert (second["version"], second["kind"]) == (2, "changed")
+    assert second["changes"] == [
+        {"field": "price", "old": Decimal128("51.77"), "new": Decimal128("49.99")}
+    ]
+
+
+def test_an_unchanged_record_is_refreshed_without_history(store: MongoStore) -> None:
+    save(store, record("51.77"))
+    assert save(store, record("51.77", at=T2)).change.kind is ChangeKind.UNCHANGED
+    [current] = store.collection("records").find()
+    assert (current["version"], current["fetched_at"]) == (1, T2)
+    assert store.collection("record_versions").count_documents({}) == 1
+
+
+def test_values_survive_a_round_trip(store: MongoStore) -> None:
+    save(store, record("0.10"))
     [doc] = store.collection("records").find()
-    assert doc["values"]["price"].to_decimal() == Decimal("0.10")
     assert str(doc["values"]["price"]) == "0.10"
     assert doc["values"]["published"] == datetime(2026, 1, 2, tzinfo=UTC)
-    assert doc["values"]["stock"] is None
+    [stored] = store.load_current("demo").values()
+    assert stored.snapshot == record("0.10").snapshot
+    assert store.load_current("other") == {}
+
+
+def test_history_written_before_a_crash_is_reused(store: MongoStore) -> None:
+    save(store, record("51.77"))
+    before_crash = store.collection("records").find_one({})
+    assert before_crash is not None
+    save(store, record("49.99", at=T2))
+    store.collection("records").replace_one({}, before_crash)
+
+    assert save(store, record("49.99", at=T2)).version == 2
+    assert store.collection("record_versions").count_documents({}) == 2
+
+
+def test_records_from_before_versioning_become_version_1(store: MongoStore) -> None:
+    store.collection("records").insert_one(
+        {"source": "demo", "key": record("1").key, "values": {}, "first_seen_at": T1}
+    )
+    assert save(store, record("51.77", at=T2)).version == 1
+    [current] = store.collection("records").find()
+    assert (current["version"], current["first_seen_at"]) == (1, T1)
 
 
 def test_quarantine_is_idempotent(store: MongoStore) -> None:
@@ -92,7 +136,7 @@ def test_validators_round_trip_per_source(store: MongoStore) -> None:
 
 
 def test_empty_writes_are_fine(store: MongoStore) -> None:
-    assert store.save_records([]).new == 0
+    store.save_versions([])
     store.save_quarantined([])
     store.save_validators("demo", {})
 

@@ -1,5 +1,6 @@
 """Tests for the CLI commands, summary text and exit codes."""
 
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ from driftwatch.cli import app, format_extract_summary, format_summary
 from driftwatch.extract.runner import ExtractSummary
 from driftwatch.fetch.runner import FetchSummary
 from driftwatch.models import FetchOutcome
+from driftwatch.track.diff import ChangeKind
 from tests.fakes import InMemoryStore
 
 runner = CliRunner()
@@ -141,8 +143,13 @@ def test_extract_without_extract_block_exits_with_config_error(
 @pytest.mark.parametrize(
     ("summary", "exit_code"),
     [
-        (ExtractSummary("demo", 0.1, pages=1, records_new=10), 0),
-        (ExtractSummary("demo", 0.1, pages=1, records_new=8, quarantined=2), 1),
+        (ExtractSummary("demo", 0.1, pages=1, changes=Counter({ChangeKind.NEW: 10})), 0),
+        (
+            ExtractSummary(
+                "demo", 0.1, pages=1, changes=Counter({ChangeKind.NEW: 8}), quarantined=2
+            ),
+            1,
+        ),
         (ExtractSummary("demo", 0.1, pages=1, drift=[("https://a/", "gone")]), 1),
         (ExtractSummary("demo", 0.1, pages=1, failed_pages=[("https://a/", "bad")]), 1),
     ],
@@ -163,8 +170,16 @@ def test_extract_exit_code(
 @pytest.mark.parametrize(
     ("fetch_outcome", "extract_summary", "exit_code"),
     [
-        (FetchOutcome.OK, ExtractSummary("demo", 0.1, pages=1, records_new=1), 0),
-        (FetchOutcome.BLOCKED, ExtractSummary("demo", 0.1, pages=1, records_new=1), 1),
+        (
+            FetchOutcome.OK,
+            ExtractSummary("demo", 0.1, pages=1, changes=Counter({ChangeKind.NEW: 1})),
+            0,
+        ),
+        (
+            FetchOutcome.BLOCKED,
+            ExtractSummary("demo", 0.1, pages=1, changes=Counter({ChangeKind.NEW: 1})),
+            1,
+        ),
         (FetchOutcome.OK, ExtractSummary("demo", 0.1, drift=[("https://a/", "gone")]), 1),
     ],
 )
@@ -193,8 +208,7 @@ def test_format_extract_summary_matches_the_documented_layout() -> None:
         0.1,
         pages=3,
         missing_raw=1,
-        records_new=50,
-        records_seen_before=6,
+        changes=Counter({ChangeKind.NEW: 50, ChangeKind.CHANGED: 2, ChangeKind.UNCHANGED: 4}),
         duplicates_merged=2,
         quarantined=4,
         failed_pages=[("https://a/x", "body is not valid utf-8")],
@@ -202,7 +216,7 @@ def test_format_extract_summary_matches_the_documented_layout() -> None:
     )
     assert format_extract_summary(summary) == (
         "Driftwatch extract  source=books\n"
-        "  pages 3 | records 56 (new 50, seen before 6) | quarantined 4 (6.7%)\n"
+        "  pages 3 | records 56 (new 50, changed 2, unchanged 4) | quarantined 4 (6.7%)\n"
         "  merged 2 identical duplicates\n"
         "  no raw copy yet for 1 URLs\n"
         "  failed: https://a/x: body is not valid utf-8\n"
@@ -211,7 +225,14 @@ def test_format_extract_summary_matches_the_documented_layout() -> None:
 
 
 def test_format_extract_summary_names_the_quarantine_limit() -> None:
-    summary = ExtractSummary("demo", 0.1, pages=1, records_new=8, quarantined=2)
+    summary = ExtractSummary(
+        "demo", 0.1, pages=1, changes=Counter({ChangeKind.NEW: 8}), quarantined=2
+    )
     assert format_extract_summary(summary).splitlines()[-1] == (
         "  quarantine 20.0% is above the limit of 10.0%"
     )
+
+
+def test_format_extract_summary_mentions_config_edits() -> None:
+    summary = ExtractSummary("demo", 0.1, pages=1, changes=Counter({ChangeKind.CONFIG: 3}))
+    assert "  3 records differ because the config was edited" in format_extract_summary(summary)

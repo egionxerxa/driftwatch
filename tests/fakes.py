@@ -4,8 +4,15 @@ import asyncio
 from collections.abc import Mapping, Sequence
 from types import TracebackType
 
-from driftwatch.store.records import QuarantinedRecord, Record, SaveCounts
+from driftwatch.store.records import (
+    Identity,
+    QuarantinedRecord,
+    Record,
+    RecordVersion,
+    StoredRecord,
+)
 from driftwatch.store.state import Validators
+from driftwatch.track.diff import ChangeKind
 
 
 class FakeClock:
@@ -29,21 +36,25 @@ class InMemoryStore:
     """Records, quarantine and fetch state in dicts, with the same keys MongoStore uses."""
 
     def __init__(self) -> None:
-        self.records: dict[tuple[str, tuple[tuple[str, str], ...]], Record] = {}
+        self.records: dict[tuple[str, Identity], Record] = {}
+        self.versions: dict[tuple[str, Identity], list[RecordVersion]] = {}
         self.quarantine: dict[tuple[str, str, str, int], QuarantinedRecord] = {}
         self.validators: dict[str, dict[str, Validators]] = {}
         self.closed = False
 
-    def save_records(self, records: Sequence[Record]) -> SaveCounts:
-        new = seen_before = 0
-        for record in records:
-            key = (record.source, tuple(record.key.items()))
-            if key in self.records:
-                seen_before += 1
-            else:
-                new += 1
-            self.records[key] = record
-        return SaveCounts(new=new, seen_before=seen_before)
+    def load_current(self, source: str) -> dict[Identity, StoredRecord]:
+        return {
+            identity: StoredRecord(versions[-1].version, self.records[(name, identity)].snapshot)
+            for (name, identity), versions in self.versions.items()
+            if name == source
+        }
+
+    def save_versions(self, versions: Sequence[RecordVersion]) -> None:
+        for version in versions:
+            key = (version.record.source, version.record.identity)
+            self.records[key] = version.record
+            if version.change.kind is not ChangeKind.UNCHANGED:
+                self.versions.setdefault(key, []).append(version)
 
     def save_quarantined(self, items: Sequence[QuarantinedRecord]) -> None:
         for item in items:
