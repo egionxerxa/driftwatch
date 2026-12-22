@@ -195,6 +195,7 @@ def test_format_extract_summary_matches_the_documented_layout() -> None:
         missing_raw=1,
         records_new=50,
         records_seen_before=6,
+        duplicates_merged=2,
         quarantined=4,
         failed_pages=[("https://a/x", "body is not valid utf-8")],
         drift=[("https://a/y", "item_selector 'li' matched nothing")],
@@ -202,6 +203,7 @@ def test_format_extract_summary_matches_the_documented_layout() -> None:
     assert format_extract_summary(summary) == (
         "Driftwatch extract  source=books\n"
         "  pages 3 | records 56 (new 50, seen before 6) | quarantined 4 (6.7%)\n"
+        "  merged 2 identical duplicates\n"
         "  no raw copy yet for 1 URLs\n"
         "  failed: https://a/x: body is not valid utf-8\n"
         "  drift: https://a/y: item_selector 'li' matched nothing"

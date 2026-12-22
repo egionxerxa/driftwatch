@@ -125,17 +125,32 @@ def test_url_without_raw_copy_is_counted_but_not_a_failure(
     assert summary.succeeded is True
 
 
-def test_duplicate_keys_across_pages_are_all_quarantined(
+def test_identical_duplicates_are_merged_into_the_newest_copy(
     tmp_path: Path, store: InMemoryStore
 ) -> None:
     first, second = f"{SHOP}/catalogue/page-1.html", f"{SHOP}/catalogue/page-2.html"
     store_page(tmp_path, first)
-    store_page(tmp_path, second)
+    store_page(tmp_path, second, fetched_at=NOW)
     summary = run_extract(make_config(first, second), tmp_path, store)
-    assert summary.records == 0
-    assert summary.quarantined == 6
-    problems = {item.problems[0].problem for item in store.quarantine.values()}
-    assert problems == {Problem.AMBIGUOUS, Problem.DUPLICATE_KEY}
+    assert (summary.records, summary.duplicates_merged) == (2, 2)
+    assert {(r.url, r.fetched_at) for r in store.records.values()} == {(second, NOW)}
+    problems = [item.problems[0].problem for item in store.quarantine.values()]
+    assert problems == [Problem.AMBIGUOUS, Problem.AMBIGUOUS]
+
+
+def test_duplicates_that_disagree_are_all_quarantined(tmp_path: Path, store: InMemoryStore) -> None:
+    first, second = f"{SHOP}/catalogue/page-1.html", f"{SHOP}/catalogue/page-2.html"
+    store_page(tmp_path, first)
+    store_page(tmp_path, second, body=PRODUCTS.replace(b"51.77", b"49.99"))
+    summary = run_extract(make_config(first, second), tmp_path, store)
+    assert (summary.records, summary.duplicates_merged, summary.quarantined) == (1, 1, 4)
+    conflicts = [
+        item.problems[0]
+        for item in store.quarantine.values()
+        if item.problems[0].problem is Problem.DUPLICATE_KEY
+    ]
+    assert len(conflicts) == 2
+    assert "appears 2 times with different values" in conflicts[0].detail
 
 
 def test_non_html_page_fails(tmp_path: Path, store: InMemoryStore) -> None:

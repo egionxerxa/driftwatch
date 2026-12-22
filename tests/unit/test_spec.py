@@ -109,3 +109,23 @@ def test_field_names_must_be_snake_case() -> None:
 def test_quarantine_ratio_must_be_a_fraction() -> None:
     with pytest.raises(ValidationError, match="max_quarantine_ratio"):
         extract_config(max_quarantine_ratio=1.5)
+
+
+def fingerprint(**changes: Any) -> str:
+    base: dict[str, Any] = {
+        "item_selector": "li",
+        "key": ["name"],
+        "fields": {"name": {}, "price": {"selector": "b", "type": "decimal"}},
+    }
+    return ExtractConfig.model_validate({**base, **changes}).fingerprint()
+
+
+def test_fingerprint_ignores_order_defaults_and_limits() -> None:
+    reordered = {"price": {"type": "decimal", "selector": "b", "required": True}, "name": {}}
+    assert fingerprint() == fingerprint(fields=reordered) == fingerprint(max_quarantine_ratio=0.5)
+
+
+def test_fingerprint_changes_with_anything_that_affects_values() -> None:
+    other_selector = {"name": {}, "price": {"selector": "i", "type": "decimal"}}
+    assert fingerprint() != fingerprint(item_selector="tr")
+    assert fingerprint() != fingerprint(fields=other_selector)

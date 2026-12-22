@@ -155,6 +155,8 @@ def format_extract_summary(summary: ExtractSummary) -> str:
         f"(new {summary.records_new}, seen before {summary.records_seen_before}) | "
         f"quarantined {summary.quarantined} ({summary.quarantine_ratio:.1%})",
     ]
+    if summary.duplicates_merged:
+        lines.append(f"  merged {summary.duplicates_merged} identical duplicates")
     if summary.missing_raw:
         lines.append(f"  no raw copy yet for {summary.missing_raw} URLs")
     lines.extend(f"  failed: {url}: {reason}" for url, reason in summary.failed_pages)

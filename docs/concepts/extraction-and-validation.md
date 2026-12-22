@@ -4,7 +4,7 @@ Extraction turns a stored raw page into records. It runs in three stages, each i
 
 1. **Read** (`driftwatch/extract/html.py`): decode the bytes, find the items, collect every raw string each field's selector matches.
 2. **Judge** (`driftwatch/extract/validate.py`): turn those strings into typed values and decide whether each item is valid.
-3. **Decide for the run** (`driftwatch/extract/runner.py`): drop duplicate keys, save records and quarantine, and decide whether the run passed.
+3. **Decide for the run** (`driftwatch/extract/runner.py`): merge or reject duplicate keys, save records and quarantine, and decide whether the run passed.
 
 The rule from the README applies at every stage: when something is unclear, the item is quarantined or the run fails. Nothing is guessed.
 
@@ -53,7 +53,7 @@ Pages labelled `iso-8859-1` or `ascii` are decoded as `windows-1252`. Browsers d
 | `pattern_mismatch` | the raw text doesn't fully match `pattern` |
 | `invalid` | the text can't be converted to the field's type |
 | `out_of_range` | a number is outside `min` / `max` |
-| `duplicate_key` | another item in the same run has the same key |
+| `duplicate_key` | another item in the same run has the same key but different values |
 
 `pattern` is checked against the raw text, before conversion, with `re.fullmatch`. It guards the shape of what's on the page.
 
@@ -89,7 +89,7 @@ An optional field that's empty everywhere is not drift: "no sale price today" is
 
 ## Deciding for the run
 
-- **Duplicate keys.** If two items in one run share a key, every copy is quarantined, because keeping either one would be a guess.
+- **Duplicate keys.** The same item can be listed on two pages. If every copy has identical values, `merge_duplicates()` keeps the most recently fetched one and the summary counts the rest as merged. If the copies disagree, all of them are quarantined, because keeping either one would be a guess.
 - **Quarantine ratio.** `max_quarantine_ratio` (default 0.1) is the share of items allowed in quarantine before the run fails. Two bad items out of a thousand is noise; two out of three is a broken config.
 - **Failed pages.** A page that isn't HTML or doesn't decode is listed with its reason. The other pages are still processed, but the run fails.
 

@@ -38,6 +38,7 @@ class ExtractSummary:
     missing_raw: int = 0
     records_new: int = 0
     records_seen_before: int = 0
+    duplicates_merged: int = 0
     quarantined: int = 0
     failed_pages: list[tuple[str, str]] = field(default_factory=list)
     drift: list[tuple[str, str]] = field(default_factory=list)
@@ -97,8 +98,9 @@ def run_extract(
             _quarantine(config.name, document, item, extracted_at) for item in check.invalid
         )
 
-    unique, duplicates = split_duplicate_keys(found)
-    for group in duplicates:
+    unique, conflicts = merge_duplicates(found)
+    summary.duplicates_merged = len(found) - len(unique) - sum(map(len, conflicts))
+    for group in conflicts:
         for item in group:
             invalid = _duplicate(item, spec, len(group))
             quarantined.append(_quarantine(config.name, item.document, invalid, extracted_at))
@@ -161,22 +163,30 @@ def record_key(spec: ExtractConfig, item: ValidItem) -> dict[str, str]:
     return {name: str(item.values[name]) for name in spec.key}
 
 
-def split_duplicate_keys(found: list[_Found]) -> tuple[list[_Found], list[list[_Found]]]:
-    """Items whose key is unique in this run, and groups of items that share a key."""
+def merge_duplicates(found: list[_Found]) -> tuple[list[_Found], list[list[_Found]]]:
+    """One item per key, and the groups that share a key but disagree on the values.
+
+    Identical copies are the same item listed twice, so the most recently fetched one is kept.
+    """
     groups: dict[tuple[tuple[str, str], ...], list[_Found]] = defaultdict(list)
     for item in found:
         groups[tuple(item.key.items())].append(item)
-    unique = [group[0] for group in groups.values() if len(group) == 1]
-    duplicates = [group for group in groups.values() if len(group) > 1]
-    return unique, duplicates
+    unique: list[_Found] = []
+    conflicts: list[list[_Found]] = []
+    for group in groups.values():
+        if all(copy.item.values == group[0].item.values for copy in group):
+            unique.append(max(group, key=lambda copy: copy.document.fetched_at))
+        else:
+            conflicts.append(group)
+    return unique, conflicts
 
 
 def _duplicate(found: _Found, spec: ExtractConfig, count: int) -> InvalidItem:
-    """Every item sharing a key is quarantined, since we can't tell which one is right."""
+    """Every conflicting copy is quarantined, since we can't tell which one is right."""
     problem = FieldProblem(
         ",".join(spec.key),
         Problem.DUPLICATE_KEY,
-        f"key {found.key} appears {count} times in this run",
+        f"key {found.key} appears {count} times with different values",
     )
     raw = found.page.items[found.item.position]
     return InvalidItem(found.item.position, raw, (problem,))

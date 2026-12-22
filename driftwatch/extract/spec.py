@@ -1,5 +1,7 @@
 """The extract block of a source config: which items to find and which fields to read."""
 
+import hashlib
+import json
 import re
 from datetime import datetime
 from decimal import Decimal
@@ -124,3 +126,10 @@ class ExtractConfig(BaseModel):
         if len(set(self.key)) != len(self.key):
             raise ValueError("key lists the same field twice")
         return self
+
+    def fingerprint(self) -> str:
+        """A hash of everything that affects extracted values, ignoring order and limits."""
+        settings = self.model_dump(
+            mode="json", include={"item_selector", "key", "fields"}, exclude_defaults=True
+        )
+        return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
