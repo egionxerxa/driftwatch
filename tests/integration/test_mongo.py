@@ -15,7 +15,7 @@ from driftwatch.store.mongo import MongoStore
 from driftwatch.store.records import QuarantinedRecord, Record, RecordVersion
 from driftwatch.store.state import Validators
 from driftwatch.track.diff import ChangeKind
-from driftwatch.track.versions import next_version
+from driftwatch.track.versions import gone_versions, next_version
 
 MONGO_URI = os.environ.get("DRIFTWATCH_TEST_MONGO_URI")
 
@@ -84,8 +84,21 @@ def test_values_survive_a_round_trip(store: MongoStore) -> None:
     assert str(doc["values"]["price"]) == "0.10"
     assert doc["values"]["published"] == datetime(2026, 1, 2, tzinfo=UTC)
     [stored] = store.load_current("demo").values()
-    assert stored.snapshot == record("0.10").snapshot
+    assert (stored.record, stored.gone) == (record("0.10"), False)
     assert store.load_current("other") == {}
+
+
+def test_gone_records_are_kept_and_can_return(store: MongoStore) -> None:
+    save(store, record("51.77"))
+    store.save_versions(gone_versions(store.load_current("demo").values(), T2))
+    [current] = store.collection("records").find()
+    assert (current["version"], current["gone_at"], current["fetched_at"]) == (2, T2, T1)
+
+    assert save(store, record("51.77", at=T2)).change.kind is ChangeKind.RETURNED
+    [current] = store.collection("records").find()
+    assert (current["version"], current["gone_at"]) == (3, None)
+    kinds = [doc["kind"] for doc in store.collection("record_versions").find().sort("version")]
+    assert kinds == ["new", "gone", "returned"]
 
 
 def test_history_written_before_a_crash_is_reused(store: MongoStore) -> None:

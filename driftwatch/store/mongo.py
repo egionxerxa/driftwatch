@@ -23,7 +23,7 @@ from driftwatch.store.records import (
     StoredRecord,
 )
 from driftwatch.store.state import Validators
-from driftwatch.track.diff import Change, ChangeKind, Snapshot
+from driftwatch.track.diff import Change, ChangeKind
 
 Document = dict[str, Any]
 
@@ -86,11 +86,9 @@ class MongoStore:
             raise StorageError(f"could not read records for {source}: {exc}") from exc
         return {
             tuple(doc["key"].items()): StoredRecord(
+                record=_to_record(doc),
                 version=doc["version"],
-                snapshot=Snapshot(
-                    {name: from_bson(value) for name, value in doc["values"].items()},
-                    doc["config_hash"],
-                ),
+                gone=doc.get("gone_at") is not None,
             )
             for doc in documents
         }
@@ -100,7 +98,7 @@ class MongoStore:
         history = [
             UpdateOne(
                 {"source": v.record.source, "key": v.record.key, "version": v.version},
-                {"$set": {**_record_fields(v.record), **_change_fields(v.change)}},
+                {"$set": {**_version_fields(v), **_change_fields(v.change)}},
                 upsert=True,
             )
             for v in versions
@@ -110,7 +108,7 @@ class MongoStore:
             UpdateOne(
                 {"source": v.record.source, "key": v.record.key},
                 {
-                    "$set": {**_record_fields(v.record), "version": v.version},
+                    "$set": {**_version_fields(v), "version": v.version},
                     "$setOnInsert": {"first_seen_at": v.record.fetched_at},
                 },
                 upsert=True,
@@ -187,8 +185,9 @@ class MongoStore:
             raise StorageError(f"could not write to {collection}: {exc}") from exc
 
 
-def _record_fields(record: Record) -> Document:
+def _version_fields(version: RecordVersion) -> Document:
     """The fields a current record and a history entry have in common."""
+    record = version.record
     return {
         "url": record.url,
         "values": {name: to_bson(value) for name, value in record.values.items()},
@@ -196,7 +195,22 @@ def _record_fields(record: Record) -> Document:
         "raw_sha256": record.raw_sha256,
         "fetched_at": record.fetched_at,
         "extracted_at": record.extracted_at,
+        "gone_at": version.gone_at,
     }
+
+
+def _to_record(doc: Document) -> Record:
+    """Rebuild a record from its document in the records collection."""
+    return Record(
+        source=doc["source"],
+        key=doc["key"],
+        url=doc["url"],
+        values={name: from_bson(value) for name, value in doc["values"].items()},
+        config_hash=doc["config_hash"],
+        raw_sha256=doc["raw_sha256"],
+        fetched_at=doc["fetched_at"],
+        extracted_at=doc["extracted_at"],
+    )
 
 
 def _change_fields(change: Change) -> Document:

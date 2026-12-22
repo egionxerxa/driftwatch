@@ -30,7 +30,7 @@ A record looks like this:
 
 ## Versions
 
-`records` holds the current values. `record_versions` keeps one document for the first sighting and one for every difference after it, with the full values, the raw page they came from, a `kind` (`new`, `changed` or `config`) and the old and new value of each field that differs. An unchanged record only gets fresh timestamps in `records`.
+`records` holds the current values. `record_versions` keeps one document for the first sighting and one for every difference after it, with the full values, the raw page they came from, a `kind` (such as `new`, `changed` or `gone`, see [Change tracking](change-tracking.md)) and the old and new value of each field that differs. An unchanged record only gets fresh timestamps in `records`.
 
 `next_version()` (`driftwatch/track/versions.py`) picks the number. History is written before the current record. There is no transaction, because MongoDB only supports those on a replica set. If a run dies between the two writes, the record still has its old version, so the next run finds the same difference and writes the same version number again.
 

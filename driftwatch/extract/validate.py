@@ -48,11 +48,15 @@ class ValidItem:
 
 @dataclass(frozen=True)
 class InvalidItem:
-    """An item kept for quarantine, with its raw values and every reason it failed."""
+    """An item kept for quarantine, with its raw values and every reason it failed.
+
+    values holds the fields that did pass, so the item can often still be identified.
+    """
 
     position: int
     raw: RawItem
     problems: tuple[FieldProblem, ...]
+    values: dict[str, Value | None]
 
 
 @dataclass(frozen=True)
@@ -86,7 +90,7 @@ def validate_page(page: ParsedPage, spec: ExtractConfig) -> PageCheck:
             except FieldRejected as exc:
                 problems.append(FieldProblem(name, exc.problem, exc.detail))
         if problems:
-            invalid.append(InvalidItem(position, raw, tuple(problems)))
+            invalid.append(InvalidItem(position, raw, tuple(problems), values))
         else:
             valid.append(ValidItem(position, values))
     return PageCheck(valid, invalid, find_drift(page, spec))

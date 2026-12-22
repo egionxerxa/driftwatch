@@ -16,6 +16,8 @@ class ChangeKind(StrEnum):
     UNCHANGED = "unchanged"
     CHANGED = "changed"
     CONFIG = "config"
+    GONE = "gone"
+    RETURNED = "returned"
 
 
 @dataclass(frozen=True)

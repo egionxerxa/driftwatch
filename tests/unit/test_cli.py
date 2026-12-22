@@ -236,3 +236,43 @@ def test_format_extract_summary_names_the_quarantine_limit() -> None:
 def test_format_extract_summary_mentions_config_edits() -> None:
     summary = ExtractSummary("demo", 0.1, pages=1, changes=Counter({ChangeKind.CONFIG: 3}))
     assert "  3 records differ because the config was edited" in format_extract_summary(summary)
+
+
+def test_format_extract_summary_explains_vanished_records() -> None:
+    summary = ExtractSummary(
+        "demo", 0.1, pages=1, changes=Counter({ChangeKind.GONE: 2, ChangeKind.RETURNED: 1})
+    )
+    assert "  gone 2 | returned 1" in format_extract_summary(summary)
+    summary = ExtractSummary("demo", 0.1, unproven_absent=3, unproven_reason="pages differ")
+    assert "  3 records not found but not marked gone: pages differ" in (
+        format_extract_summary(summary)
+    )
+
+
+def test_format_extract_summary_says_when_nothing_was_saved() -> None:
+    summary = ExtractSummary("demo", 0.1, held=["8 of 10 records changed"])
+    assert format_extract_summary(summary).splitlines()[-2:] == [
+        "  held back: 8 of 10 records changed",
+        "  no records were saved; if the site really changed, use --accept-changes",
+    ]
+
+
+@pytest.mark.parametrize("flags", [[], ["--accept-changes"]])
+def test_accept_changes_is_passed_to_the_extraction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    write_source(tmp_path, "demo", "Demo")
+    with (tmp_path / "demo.yaml").open("a", encoding="utf-8") as file:
+        file.write(EXTRACT_BLOCK)
+    accepted: list[bool] = []
+
+    def fake_run_extract(*args: object, accept_changes: bool) -> ExtractSummary:
+        accepted.append(accept_changes)
+        return ExtractSummary("demo", 0.1)
+
+    monkeypatch.setattr(cli, "open_store", lambda settings: InMemoryStore())
+    monkeypatch.setattr(cli, "run_fetch", fake_run_fetch([FetchOutcome.OK]))
+    monkeypatch.setattr(cli, "run_extract", fake_run_extract)
+    for command in ("extract", "run"):
+        runner.invoke(app, [command, "demo", *flags, "--sources-dir", str(tmp_path)])
+    assert accepted == [bool(flags)] * 2

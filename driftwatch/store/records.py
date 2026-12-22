@@ -41,19 +41,24 @@ class Record:
 
 @dataclass(frozen=True)
 class StoredRecord:
-    """What the store currently holds for one record."""
+    """What the store currently holds for one record; gone means it vanished from the site."""
 
+    record: Record
     version: int
-    snapshot: Snapshot
+    gone: bool = False
 
 
 @dataclass(frozen=True)
 class RecordVersion:
-    """A record with its version number and how it differs from the version before."""
+    """A record with its version number and how it differs from the version before.
+
+    gone_at is when a complete fetch first showed the record had vanished.
+    """
 
     record: Record
     version: int
     change: Change
+    gone_at: datetime | None = None
 
 
 @dataclass(frozen=True)

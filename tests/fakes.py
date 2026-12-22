@@ -44,7 +44,11 @@ class InMemoryStore:
 
     def load_current(self, source: str) -> dict[Identity, StoredRecord]:
         return {
-            identity: StoredRecord(versions[-1].version, self.records[(name, identity)].snapshot)
+            identity: StoredRecord(
+                self.records[(name, identity)],
+                versions[-1].version,
+                gone=versions[-1].change.kind is ChangeKind.GONE,
+            )
             for (name, identity), versions in self.versions.items()
             if name == source
         }

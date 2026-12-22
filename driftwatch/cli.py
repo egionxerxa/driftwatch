@@ -41,6 +41,9 @@ SourcesDir = Annotated[
 ]
 SourceName = Annotated[str, typer.Argument(help="Source name, e.g. example_site.")]
 Limit = Annotated[int | None, typer.Option(min=1, help="Only fetch the first N URLs.")]
+AcceptChanges = Annotated[
+    bool, typer.Option("--accept-changes", help="Save even if suspiciously many records changed.")
+]
 
 app = typer.Typer(
     help="Correctness-first web crawling and extraction.",
@@ -85,13 +88,17 @@ def fetch(
 
 
 @app.command()
-def extract(source: SourceName, sources_dir: SourcesDir = Path("sources")) -> None:
+def extract(
+    source: SourceName,
+    accept_changes: AcceptChanges = False,
+    sources_dir: SourcesDir = Path("sources"),
+) -> None:
     """Extract records from the latest raw copy of each URL and store them."""
     try:
         settings, config = prepare(source, sources_dir)
         extract_spec(config)
         with open_store(settings) as store:
-            summary = run_extract(config, settings.data_dir, store)
+            summary = run_extract(config, settings.data_dir, store, accept_changes=accept_changes)
     except DriftwatchError as exc:
         fail(exc)
     typer.echo(format_extract_summary(summary))
@@ -100,14 +107,19 @@ def extract(source: SourceName, sources_dir: SourcesDir = Path("sources")) -> No
 
 
 @app.command()
-def run(source: SourceName, limit: Limit = None, sources_dir: SourcesDir = Path("sources")) -> None:
+def run(
+    source: SourceName,
+    limit: Limit = None,
+    accept_changes: AcceptChanges = False,
+    sources_dir: SourcesDir = Path("sources"),
+) -> None:
     """Fetch a source and then extract it; fails if either step had problems."""
     try:
         settings, config = prepare(source, sources_dir)
         extract_spec(config)
         with open_store(settings) as store:
             fetched = asyncio.run(run_fetch(config, settings.data_dir, store, limit=limit))
-            extracted = run_extract(config, settings.data_dir, store)
+            extracted = run_extract(config, settings.data_dir, store, accept_changes=accept_changes)
     except DriftwatchError as exc:
         fail(exc)
     typer.echo(format_summary(fetched))
@@ -158,6 +170,13 @@ def format_extract_summary(summary: ExtractSummary) -> str:
         f"unchanged {changes[ChangeKind.UNCHANGED]}) | "
         f"quarantined {summary.quarantined} ({summary.quarantine_ratio:.1%})",
     ]
+    if changes[ChangeKind.GONE] or changes[ChangeKind.RETURNED]:
+        lines.append(f"  gone {changes[ChangeKind.GONE]} | returned {changes[ChangeKind.RETURNED]}")
+    if summary.unproven_absent:
+        lines.append(
+            f"  {summary.unproven_absent} records not found but not marked gone: "
+            f"{summary.unproven_reason}"
+        )
     if changes[ChangeKind.CONFIG]:
         lines.append(f"  {changes[ChangeKind.CONFIG]} records differ because the config was edited")
     if summary.duplicates_merged:
@@ -171,6 +190,9 @@ def format_extract_summary(summary: ExtractSummary) -> str:
             f"  quarantine {summary.quarantine_ratio:.1%} is above the limit of "
             f"{summary.max_quarantine_ratio:.1%}"
         )
+    lines.extend(f"  held back: {reason}" for reason in summary.held)
+    if summary.held:
+        lines.append("  no records were saved; if the site really changed, use --accept-changes")
     return "\n".join(lines)
 
 

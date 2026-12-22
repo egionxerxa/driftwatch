@@ -100,6 +100,8 @@ class ExtractConfig(BaseModel):
     key: tuple[str, ...] = Field(min_length=1)
     fields: dict[str, FieldSpec] = Field(min_length=1)
     max_quarantine_ratio: float = Field(default=0.1, ge=0, le=1)
+    max_changed_ratio: float = Field(default=0.5, ge=0, le=1)
+    max_gone_ratio: float = Field(default=0.5, ge=0, le=1)
 
     @field_validator("item_selector")
     @classmethod
