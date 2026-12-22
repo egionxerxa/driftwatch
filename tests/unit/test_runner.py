@@ -8,7 +8,8 @@ import httpx
 import pytest
 
 from driftwatch.config import SourceConfig
-from driftwatch.fetch.runner import FetchSummary, run_fetch
+from driftwatch.fetch.runner import run_fetch
+from driftwatch.fetch.summary import FetchSummary
 from driftwatch.models import FetchOutcome
 from driftwatch.store.blobs import RawIndex
 from tests.fakes import FakeClock, InMemoryStore

@@ -4,8 +4,6 @@ import asyncio
 import random
 import time
 import uuid
-from collections import Counter
-from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx
@@ -13,30 +11,10 @@ import httpx
 from driftwatch.config import SourceConfig
 from driftwatch.fetch.client import HttpFetcher, build_client
 from driftwatch.fetch.ratelimit import Clock, Sleep
+from driftwatch.fetch.summary import FetchSummary
 from driftwatch.models import FetchOutcome, FetchResult, RawDocument
 from driftwatch.store.blobs import BlobStore, LocalBlobStore, RawIndex, save_raw
 from driftwatch.store.state import FetchState, StateStore, Validators
-
-SUCCESS_OUTCOMES = frozenset({FetchOutcome.OK, FetchOutcome.NOT_MODIFIED, FetchOutcome.NOT_FOUND})
-
-
-@dataclass
-class FetchSummary:
-    """Counts for one run, used for the CLI summary and the exit code."""
-
-    source: str
-    counts: Counter[FetchOutcome] = field(default_factory=Counter)
-    stored_new: int = 0
-    duplicates: int = 0
-
-    @property
-    def total(self) -> int:
-        return sum(self.counts.values())
-
-    @property
-    def succeeded(self) -> bool:
-        """True only if every URL ended in ok, not_modified or not_found."""
-        return all(outcome in SUCCESS_OUTCOMES for outcome in self.counts)
 
 
 class _Run:

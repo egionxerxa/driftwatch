@@ -10,6 +10,7 @@ Records, quarantined items and fetch state live in one MongoDB database (`DRIFTW
 | `record_versions` | difference in a record | `source`, `key`, `version` |
 | `quarantine` | rejected item | `source`, `url`, `raw_sha256`, `position` |
 | `fetch_state` | fetched URL | `source`, `url` |
+| `runs` | `fetch`, `extract` or `run` command | `run_id` |
 
 A record looks like this:
 
@@ -37,6 +38,14 @@ A record looks like this:
 One gap remains: if the site changes back before that next run, the history keeps an entry one above the record's own version, until the next difference replaces it.
 
 Records saved before 0.3.0 have no version. They become version 1 on the next extraction, are counted as new once, and keep their `first_seen_at`.
+
+## Run reports
+
+Every `fetch`, `extract` and `run` saves a `RunReport` (`driftwatch/report.py`) with its times, both summaries and whether it succeeded, also when the run failed its checks or was held back. `driftwatch report <source>` prints it again exactly as the run did.
+
+One `run_id` ties everything together: it's on the report, on the raw index lines the run fetched and on the history entries it wrote. `driftwatch changes <source>` lists those entries, newest first.
+
+A command that stops with exit code `2`, for example because MongoDB went away, saves no report.
 
 ## Every write is an upsert
 

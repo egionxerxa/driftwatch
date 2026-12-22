@@ -2,6 +2,7 @@
 
 import os
 import uuid
+from collections import Counter
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -10,11 +11,15 @@ import pytest
 from bson.decimal128 import Decimal128
 
 from driftwatch.errors import StorageError
+from driftwatch.extract.summary import ExtractSummary
 from driftwatch.extract.validate import FieldProblem, Problem
+from driftwatch.fetch.summary import FetchSummary
+from driftwatch.models import FetchOutcome
+from driftwatch.report import RunReport
 from driftwatch.store.mongo import MongoStore
 from driftwatch.store.records import QuarantinedRecord, Record, RecordVersion
 from driftwatch.store.state import Validators
-from driftwatch.track.diff import ChangeKind
+from driftwatch.track.diff import Change, ChangeKind, FieldChange
 from driftwatch.track.versions import gone_versions, next_version
 
 MONGO_URI = os.environ.get("DRIFTWATCH_TEST_MONGO_URI")
@@ -50,7 +55,7 @@ def record(price: str, at: datetime = T1) -> Record:
 
 def save(store: MongoStore, new: Record) -> RecordVersion:
     version = next_version(new, store.load_current(new.source).get(new.identity))
-    store.save_versions([version])
+    store.save_versions([version], f"run-{version.version}", new.extracted_at)
     return version
 
 
@@ -90,7 +95,7 @@ def test_values_survive_a_round_trip(store: MongoStore) -> None:
 
 def test_gone_records_are_kept_and_can_return(store: MongoStore) -> None:
     save(store, record("51.77"))
-    store.save_versions(gone_versions(store.load_current("demo").values(), T2))
+    store.save_versions(gone_versions(store.load_current("demo").values(), T2), "run-2", T2)
     [current] = store.collection("records").find()
     assert (current["version"], current["gone_at"], current["fetched_at"]) == (2, T2, T1)
 
@@ -99,6 +104,30 @@ def test_gone_records_are_kept_and_can_return(store: MongoStore) -> None:
     assert (current["version"], current["gone_at"]) == (3, None)
     kinds = [doc["kind"] for doc in store.collection("record_versions").find().sort("version")]
     assert kinds == ["new", "gone", "returned"]
+
+
+def test_history_is_loaded_newest_first(store: MongoStore) -> None:
+    save(store, record("51.77"))
+    save(store, record("49.99", at=T2))
+    newest, oldest = store.load_history("demo", 10)
+    assert (newest.version, newest.run_id, newest.recorded_at) == (2, "run-2", T2)
+    assert newest.change == Change(
+        ChangeKind.CHANGED, (FieldChange("price", Decimal("51.77"), Decimal("49.99")),)
+    )
+    assert oldest.change == Change(ChangeKind.NEW)
+    assert store.load_history("demo", 1) == [newest]
+    assert store.load_history("other", 10) == []
+
+
+def test_reports_are_saved_and_loaded_newest_first(store: MongoStore) -> None:
+    fetched = FetchSummary("demo", Counter({FetchOutcome.OK: 1}), stored_new=1)
+    extracted = ExtractSummary("demo", 0.1, pages=1, changes=Counter({ChangeKind.NEW: 3}))
+    first = RunReport("run-1", "demo", "fetch", T1, T1, fetched)
+    second = RunReport("run-2", "demo", "run", T2, T2, fetched, extracted)
+    for report in (first, second):
+        store.save_report(report)
+    assert store.load_reports("demo", 10) == [second, first]
+    assert store.load_reports("demo", 1) == [second]
 
 
 def test_history_written_before_a_crash_is_reused(store: MongoStore) -> None:
@@ -149,7 +178,7 @@ def test_validators_round_trip_per_source(store: MongoStore) -> None:
 
 
 def test_empty_writes_are_fine(store: MongoStore) -> None:
-    store.save_versions([])
+    store.save_versions([], "run-1", T1)
     store.save_quarantined([])
     store.save_validators("demo", {})
 

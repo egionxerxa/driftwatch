@@ -7,7 +7,8 @@ from typing import Any
 import pytest
 
 from driftwatch.config import SourceConfig
-from driftwatch.extract.runner import ExtractSummary, run_extract
+from driftwatch.extract.runner import run_extract
+from driftwatch.extract.summary import ExtractSummary
 from driftwatch.store.blobs import LocalBlobStore, RawIndex, save_raw
 from driftwatch.track.diff import ChangeKind
 from tests.fakes import InMemoryStore

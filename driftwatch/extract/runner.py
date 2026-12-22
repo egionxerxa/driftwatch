@@ -1,7 +1,8 @@
 """Runs one extraction of a source: latest raw page per URL -> records and quarantine."""
 
 import logging
-from collections import Counter, defaultdict
+import uuid
+from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -11,6 +12,7 @@ from driftwatch.config import SourceConfig
 from driftwatch.errors import ConfigError, ExtractionError
 from driftwatch.extract.html import ParsedPage, parse_page
 from driftwatch.extract.spec import ExtractConfig
+from driftwatch.extract.summary import ExtractSummary
 from driftwatch.extract.validate import (
     FieldProblem,
     InvalidItem,
@@ -31,50 +33,12 @@ from driftwatch.store.records import (
     RecordVersion,
     StoredRecord,
 )
-from driftwatch.track.diff import ChangeKind
 from driftwatch.track.health import suspicious_changes
 from driftwatch.track.versions import find_absent, gone_versions, next_version
 
 logger = logging.getLogger(__name__)
 
 HTML_TYPES = frozenset({"text/html", "application/xhtml+xml"})
-
-
-@dataclass
-class ExtractSummary:
-    """Counts and problems for one extraction run, used for the CLI summary and exit code."""
-
-    source: str
-    max_quarantine_ratio: float
-    pages: int = 0
-    missing_raw: int = 0
-    changes: Counter[ChangeKind] = field(default_factory=Counter)
-    duplicates_merged: int = 0
-    quarantined: int = 0
-    unproven_absent: int = 0
-    unproven_reason: str | None = None
-    held: list[str] = field(default_factory=list)
-    failed_pages: list[tuple[str, str]] = field(default_factory=list)
-    drift: list[tuple[str, str]] = field(default_factory=list)
-
-    @property
-    def records(self) -> int:
-        """Records extracted in this run; vanished ones were not."""
-        return self.changes.total() - self.changes[ChangeKind.GONE]
-
-    @property
-    def quarantine_ratio(self) -> float:
-        items = self.records + self.quarantined
-        return self.quarantined / items if items else 0.0
-
-    @property
-    def over_quarantine_limit(self) -> bool:
-        return self.quarantine_ratio > self.max_quarantine_ratio
-
-    @property
-    def succeeded(self) -> bool:
-        """No unreadable pages, no drift, nothing held back and quarantine within the limit."""
-        return not (self.failed_pages or self.drift or self.held or self.over_quarantine_limit)
 
 
 @dataclass(frozen=True)
@@ -106,6 +70,7 @@ def run_extract(
     data_dir: Path,
     store: RecordStore,
     *,
+    run_id: str | None = None,
     accept_changes: bool = False,
     now: datetime | None = None,
 ) -> ExtractSummary:
@@ -133,7 +98,7 @@ def run_extract(
         live_before = sum(not stored.gone for stored in current.values())
         summary.held = suspicious_changes(summary.changes, live_before, spec)
     if not summary.held:
-        store.save_versions(versions)
+        store.save_versions(versions, run_id or uuid.uuid4().hex, extracted_at)
     store.save_quarantined(items.quarantined)
     return summary
 

@@ -1,31 +1,36 @@
-"""MongoDB implementation of the record and state stores."""
+"""MongoDB implementation of the record, report and state stores."""
 
 from collections.abc import Mapping, Sequence
-from datetime import UTC, date, datetime
-from decimal import Decimal
+from datetime import datetime
 from types import TracebackType
-from typing import Any, Self, cast
+from typing import Self
 
-from bson.decimal128 import Decimal128
-from pymongo import ASCENDING, MongoClient, UpdateOne
+from pymongo import ASCENDING, DESCENDING, MongoClient, UpdateOne
 from pymongo.collection import Collection
 from pymongo.database import Database
 from pymongo.errors import PyMongoError
 from pymongo.results import BulkWriteResult
 
 from driftwatch.errors import StorageError
-from driftwatch.extract.validate import Value
+from driftwatch.report import RunReport
+from driftwatch.store.documents import (
+    Document,
+    change_fields,
+    report_fields,
+    to_history_entry,
+    to_record,
+    to_report,
+    version_fields,
+)
 from driftwatch.store.records import (
+    HistoryEntry,
     Identity,
     QuarantinedRecord,
-    Record,
     RecordVersion,
     StoredRecord,
 )
 from driftwatch.store.state import Validators
-from driftwatch.track.diff import Change, ChangeKind
-
-Document = dict[str, Any]
+from driftwatch.track.diff import ChangeKind
 
 CONNECT_TIMEOUT_MS = 5000
 INDEXES = {
@@ -33,11 +38,12 @@ INDEXES = {
     "record_versions": ("source", "key", "version"),
     "quarantine": ("source", "url", "raw_sha256", "position"),
     "fetch_state": ("source", "url"),
+    "runs": ("run_id",),
 }
 
 
 class MongoStore:
-    """Records, versions, quarantine and fetch state in one MongoDB database."""
+    """Records, versions, quarantine, fetch state and run reports in one MongoDB database."""
 
     def __init__(self, client: MongoClient[Document], db_name: str) -> None:
         self._client = client
@@ -86,19 +92,22 @@ class MongoStore:
             raise StorageError(f"could not read records for {source}: {exc}") from exc
         return {
             tuple(doc["key"].items()): StoredRecord(
-                record=_to_record(doc),
+                record=to_record(doc),
                 version=doc["version"],
                 gone=doc.get("gone_at") is not None,
             )
             for doc in documents
         }
 
-    def save_versions(self, versions: Sequence[RecordVersion]) -> None:
+    def save_versions(
+        self, versions: Sequence[RecordVersion], run_id: str, recorded_at: datetime
+    ) -> None:
         """History goes first: after a crash in between, the next run writes the same version."""
+        noticed = {"run_id": run_id, "recorded_at": recorded_at}
         history = [
             UpdateOne(
                 {"source": v.record.source, "key": v.record.key, "version": v.version},
-                {"$set": {**_version_fields(v), **_change_fields(v.change)}},
+                {"$set": {**version_fields(v), **change_fields(v.change), **noticed}},
                 upsert=True,
             )
             for v in versions
@@ -108,7 +117,7 @@ class MongoStore:
             UpdateOne(
                 {"source": v.record.source, "key": v.record.key},
                 {
-                    "$set": {**_version_fields(v), "version": v.version},
+                    "$set": {**version_fields(v), "version": v.version},
                     "$setOnInsert": {"first_seen_at": v.record.fetched_at},
                 },
                 upsert=True,
@@ -119,6 +128,27 @@ class MongoStore:
             self._write("record_versions", history)
         if current:
             self._write("records", current)
+
+    def load_history(self, source: str, limit: int) -> list[HistoryEntry]:
+        """The most recent history entries of a source, newest first."""
+        order = [("recorded_at", DESCENDING), ("key", ASCENDING), ("version", DESCENDING)]
+        try:
+            cursor = self._db["record_versions"].find({"source": source}).sort(order).limit(limit)
+            return [to_history_entry(doc) for doc in cursor]
+        except PyMongoError as exc:
+            raise StorageError(f"could not read history for {source}: {exc}") from exc
+
+    def save_report(self, report: RunReport) -> None:
+        update = {"$set": report_fields(report)}
+        self._write("runs", [UpdateOne({"run_id": report.run_id}, update, upsert=True)])
+
+    def load_reports(self, source: str, limit: int) -> list[RunReport]:
+        """The most recent run reports of a source, newest first."""
+        try:
+            cursor = self._db["runs"].find({"source": source})
+            return [to_report(doc) for doc in cursor.sort("started_at", DESCENDING).limit(limit)]
+        except PyMongoError as exc:
+            raise StorageError(f"could not read run reports for {source}: {exc}") from exc
 
     def save_quarantined(self, items: Sequence[QuarantinedRecord]) -> None:
         operations = [
@@ -183,59 +213,3 @@ class MongoStore:
             return self._db[collection].bulk_write(operations)
         except PyMongoError as exc:
             raise StorageError(f"could not write to {collection}: {exc}") from exc
-
-
-def _version_fields(version: RecordVersion) -> Document:
-    """The fields a current record and a history entry have in common."""
-    record = version.record
-    return {
-        "url": record.url,
-        "values": {name: to_bson(value) for name, value in record.values.items()},
-        "config_hash": record.config_hash,
-        "raw_sha256": record.raw_sha256,
-        "fetched_at": record.fetched_at,
-        "extracted_at": record.extracted_at,
-        "gone_at": version.gone_at,
-    }
-
-
-def _to_record(doc: Document) -> Record:
-    """Rebuild a record from its document in the records collection."""
-    return Record(
-        source=doc["source"],
-        key=doc["key"],
-        url=doc["url"],
-        values={name: from_bson(value) for name, value in doc["values"].items()},
-        config_hash=doc["config_hash"],
-        raw_sha256=doc["raw_sha256"],
-        fetched_at=doc["fetched_at"],
-        extracted_at=doc["extracted_at"],
-    )
-
-
-def _change_fields(change: Change) -> Document:
-    """Why a history entry exists, with old and new values per field."""
-    return {
-        "kind": str(change.kind),
-        "changes": [
-            {"field": c.field, "old": to_bson(c.old), "new": to_bson(c.new)} for c in change.fields
-        ],
-    }
-
-
-def to_bson(value: Value | None) -> Any:
-    """Decimals keep their exact digits as Decimal128; dates become midnight UTC."""
-    if isinstance(value, Decimal):
-        return Decimal128(value)
-    if isinstance(value, date):
-        return datetime(value.year, value.month, value.day, tzinfo=UTC)
-    return value
-
-
-def from_bson(value: Any) -> Value | None:
-    """The reverse of to_bson, so stored and extracted values compare equal."""
-    if isinstance(value, Decimal128):
-        return value.to_decimal()
-    if isinstance(value, datetime):
-        return value.date()
-    return cast(Value | None, value)

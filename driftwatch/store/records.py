@@ -74,6 +74,17 @@ class QuarantinedRecord:
     quarantined_at: datetime
 
 
+@dataclass(frozen=True)
+class HistoryEntry:
+    """One entry of a record's history: what changed, and which run noticed."""
+
+    key: dict[str, str]
+    version: int
+    change: Change
+    run_id: str
+    recorded_at: datetime
+
+
 class RecordStore(Protocol):
     """Where records and quarantined items are written."""
 
@@ -81,7 +92,9 @@ class RecordStore(Protocol):
         """The current version of every record of the source."""
         ...
 
-    def save_versions(self, versions: Sequence[RecordVersion]) -> None:
+    def save_versions(
+        self, versions: Sequence[RecordVersion], run_id: str, recorded_at: datetime
+    ) -> None:
         """Add a history entry for each difference and make every record current."""
         ...
 

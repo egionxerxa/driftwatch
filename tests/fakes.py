@@ -2,9 +2,12 @@
 
 import asyncio
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from types import TracebackType
 
+from driftwatch.report import RunReport
 from driftwatch.store.records import (
+    HistoryEntry,
     Identity,
     QuarantinedRecord,
     Record,
@@ -38,6 +41,8 @@ class InMemoryStore:
     def __init__(self) -> None:
         self.records: dict[tuple[str, Identity], Record] = {}
         self.versions: dict[tuple[str, Identity], list[RecordVersion]] = {}
+        self.history: list[HistoryEntry] = []
+        self.reports: list[RunReport] = []
         self.quarantine: dict[tuple[str, str, str, int], QuarantinedRecord] = {}
         self.validators: dict[str, dict[str, Validators]] = {}
         self.closed = False
@@ -53,12 +58,28 @@ class InMemoryStore:
             if name == source
         }
 
-    def save_versions(self, versions: Sequence[RecordVersion]) -> None:
+    def save_versions(
+        self, versions: Sequence[RecordVersion], run_id: str, recorded_at: datetime
+    ) -> None:
         for version in versions:
             key = (version.record.source, version.record.identity)
             self.records[key] = version.record
             if version.change.kind is not ChangeKind.UNCHANGED:
                 self.versions.setdefault(key, []).append(version)
+                self.history.append(
+                    HistoryEntry(
+                        version.record.key, version.version, version.change, run_id, recorded_at
+                    )
+                )
+
+    def load_history(self, source: str, limit: int) -> list[HistoryEntry]:
+        return self.history[::-1][:limit]
+
+    def save_report(self, report: RunReport) -> None:
+        self.reports.append(report)
+
+    def load_reports(self, source: str, limit: int) -> list[RunReport]:
+        return self.reports[::-1][:limit]
 
     def save_quarantined(self, items: Sequence[QuarantinedRecord]) -> None:
         for item in items:
