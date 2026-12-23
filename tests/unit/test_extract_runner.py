@@ -1,6 +1,6 @@
 """Tests for a full extraction run: raw pages in, records and quarantine out."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -160,6 +160,60 @@ def test_non_html_page_fails(tmp_path: Path, store: InMemoryStore) -> None:
     summary = run_extract(make_config(url), tmp_path, store)
     assert summary.failed_pages == [(url, "content type 'application/json' is not HTML")]
     assert summary.succeeded is False
+
+
+JOBS = b"""{"jobs": [
+  {"id": 1, "title": "Engineer", "company": {"name": "Acme"}, "time": 1797595271},
+  {"id": 2, "title": "Designer", "company": "Acme", "time": 1797595271}
+]}"""
+JSON_EXTRACT = {
+    "item_selector": None,
+    "item_path": "$.jobs[*]",
+    "key": ["id"],
+    "fields": {
+        "id": {"path": "id", "type": "int"},
+        "title": {"path": "title"},
+        "company": {"path": "company.name", "required": False},
+        "posted": {"path": "time", "type": "date", "date_format": "unix"},
+    },
+}
+
+
+@pytest.mark.parametrize("content_type", ["application/json; charset=utf-8", "application/ld+json"])
+def test_json_page_gives_records_and_quarantine(
+    tmp_path: Path, store: InMemoryStore, content_type: str
+) -> None:
+    url = f"{SHOP}/jobs.json"
+    store_page(tmp_path, url, body=JOBS, content_type=content_type)
+    summary = run_extract(make_config(url, extract=JSON_EXTRACT), tmp_path, store)
+
+    assert summary.succeeded
+    [record] = store.records.values()
+    assert record.key == {"id": "1"}
+    assert record.values == {
+        "id": 1,
+        "title": "Engineer",
+        "company": "Acme",
+        "posted": date(2026, 12, 18),
+    }
+    [quarantined] = store.quarantine.values()
+    [problem] = quarantined.problems
+    assert (problem.field, problem.problem) == ("company", Problem.INVALID)
+    assert problem.detail == "expected an object with 'name', found text or a number"
+
+
+def test_html_page_fails_for_a_json_source(tmp_path: Path, store: InMemoryStore) -> None:
+    url = f"{SHOP}/jobs.json"
+    store_page(tmp_path, url)
+    summary = run_extract(make_config(url, extract=JSON_EXTRACT), tmp_path, store)
+    assert summary.failed_pages == [(url, "content type 'text/html' is not JSON")]
+
+
+def test_empty_json_list_is_drift(tmp_path: Path, store: InMemoryStore) -> None:
+    url = f"{SHOP}/jobs.json"
+    store_page(tmp_path, url, body=b'{"jobs": []}', content_type="application/json")
+    summary = run_extract(make_config(url, extract=JSON_EXTRACT), tmp_path, store)
+    assert summary.drift == [(url, "item_path '$.jobs[*]' matched nothing")]
 
 
 def test_undecodable_page_fails_without_stopping_the_run(

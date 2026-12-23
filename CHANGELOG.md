@@ -4,6 +4,8 @@
 
 ### Added
 
+- JSON extraction with `item_path` and `path`, using the same types, rules, quarantine and drift checks as HTML.
+- `date_format: unix` for dates given in seconds since 1970.
 - `map` turns fixed words into values, such as `star-rating Three` into `3`. Text that isn't listed is quarantined as `unmapped`.
 - `number_format: "1.234,56"` reads numbers with a decimal comma. The default is still `"1,234.56"`.
 

@@ -2,16 +2,17 @@
 
 import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from urllib.parse import urljoin, urlsplit
 
-from driftwatch.extract.html import ParsedPage, RawItem
-from driftwatch.extract.spec import ExtractConfig, FieldSpec, FieldType, NumberFormat
+from driftwatch.extract.page import ParsedPage, RawItem
+from driftwatch.extract.spec import UNIX, ExtractConfig, FieldSpec, FieldType, NumberFormat
 
 Value = str | int | Decimal | date
 
+UNIX_SECONDS = re.compile(r"[0-9]{1,11}")
 MINUS_SIGNS = ("-", "\u2212")
 MISSING_DRIFT_RATIO = 0.5
 SHOWN_VALUES = 3
@@ -94,6 +95,10 @@ def validate_page(page: ParsedPage, spec: ExtractConfig) -> PageCheck:
         values: dict[str, Value | None] = {}
         problems: list[FieldProblem] = []
         for name, field in spec.fields.items():
+            unreadable = page.unreadable.get((position, name))
+            if unreadable:
+                problems.append(FieldProblem(name, Problem.INVALID, unreadable))
+                continue
             try:
                 values[name] = check_field(field, raw[name], page.base_url)
             except FieldRejected as exc:
@@ -108,7 +113,8 @@ def validate_page(page: ParsedPage, spec: ExtractConfig) -> PageCheck:
 def find_drift(page: ParsedPage, spec: ExtractConfig) -> list[str]:
     """Page-level signs that the site's layout no longer matches the config."""
     if not page.items:
-        return [f"item_selector {spec.item_selector!r} matched nothing"]
+        option = "item_path" if spec.is_json else "item_selector"
+        return [f"{option} {spec.item_locator!r} matched nothing"]
     drift = []
     total = len(page.items)
     for name, field in spec.fields.items():
@@ -204,7 +210,11 @@ def parse_url(text: str, base_url: str) -> str:
 
 
 def parse_date(text: str, date_format: str | None) -> date:
-    """ISO 8601 by default, otherwise the field's date_format."""
+    """ISO 8601 by default, otherwise the field's date_format; unix seconds give the UTC date."""
     if date_format is None:
         return date.fromisoformat(text)
+    if date_format == UNIX:
+        if not UNIX_SECONDS.fullmatch(text):
+            raise ValueError(f"{text!r} is not a unix time in seconds")
+        return datetime.fromtimestamp(int(text), UTC).date()
     return datetime.strptime(text, date_format).date()

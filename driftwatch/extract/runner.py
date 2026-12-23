@@ -10,7 +10,9 @@ from pathlib import Path
 
 from driftwatch.config import SourceConfig
 from driftwatch.errors import ConfigError, ExtractionError
-from driftwatch.extract.html import ParsedPage, parse_page
+from driftwatch.extract.html import parse_page
+from driftwatch.extract.json_page import parse_json_page
+from driftwatch.extract.page import ParsedPage
 from driftwatch.extract.spec import ExtractConfig
 from driftwatch.extract.summary import ExtractSummary
 from driftwatch.extract.validate import (
@@ -39,6 +41,7 @@ from driftwatch.track.versions import find_absent, gone_versions, next_version
 logger = logging.getLogger(__name__)
 
 HTML_TYPES = frozenset({"text/html", "application/xhtml+xml"})
+JSON_TYPES = frozenset({"application/json", "text/json"})
 
 
 @dataclass(frozen=True)
@@ -201,13 +204,10 @@ def _check_document(
     document: RawDocument, blobs: BlobStore, spec: ExtractConfig, summary: ExtractSummary
 ) -> tuple[ParsedPage, PageCheck] | None:
     """Parse and validate one page, recording failures and drift on the summary."""
-    media_type = (document.content_type or "").split(";")[0].strip().lower()
     try:
-        if media_type and media_type not in HTML_TYPES:
-            raise ExtractionError(f"content type {media_type!r} is not HTML")
-        page = parse_page(
-            blobs.get(document.blob_key), document.content_type, document.page_url, spec
-        )
+        check_content_type(document.content_type, spec)
+        parse = parse_json_page if spec.is_json else parse_page
+        page = parse(blobs.get(document.blob_key), document.content_type, document.page_url, spec)
     except ExtractionError as exc:
         summary.failed_pages.append((document.url, str(exc)))
         logger.warning(kv("page_failed", url=document.url, reason=exc))
@@ -217,6 +217,17 @@ def _check_document(
         summary.drift.append((document.url, message))
         logger.warning(kv("drift", url=document.url, reason=message))
     return page, check
+
+
+def check_content_type(content_type: str | None, spec: ExtractConfig) -> None:
+    """Fail if the server says the page isn't in the format the config reads."""
+    media_type = (content_type or "").split(";")[0].strip().lower()
+    if not media_type:
+        return
+    if spec.is_json and media_type not in JSON_TYPES and not media_type.endswith("+json"):
+        raise ExtractionError(f"content type {media_type!r} is not JSON")
+    if not spec.is_json and media_type not in HTML_TYPES:
+        raise ExtractionError(f"content type {media_type!r} is not HTML")
 
 
 def record_key(spec: ExtractConfig, values: Mapping[str, Value | None]) -> dict[str, str]:

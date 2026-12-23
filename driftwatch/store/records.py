@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from driftwatch.extract.html import RawItem
+from driftwatch.extract.page import RawItem
 from driftwatch.extract.validate import FieldProblem, Value
 from driftwatch.track.diff import Change, Snapshot
 

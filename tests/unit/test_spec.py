@@ -50,6 +50,45 @@ def test_invalid_item_selector_is_rejected() -> None:
         extract_config(item_selector="div[")
 
 
+def json_config(**overrides: Any) -> ExtractConfig:
+    data = {"item_path": "$.jobs[*]", "key": ["id"], "fields": {"id": {"path": "id"}}}
+    return ExtractConfig.model_validate({**data, **overrides})
+
+
+def test_item_path_makes_it_a_json_config() -> None:
+    assert json_config().is_json is True
+    assert extract_config().is_json is False
+
+
+def test_exactly_one_way_to_find_items() -> None:
+    with pytest.raises(ValidationError, match="either item_selector"):
+        json_config(item_selector="li")
+    with pytest.raises(ValidationError, match="either item_selector"):
+        extract_config(item_selector=None)
+
+
+@pytest.mark.parametrize("option", [{"selector": "a"}, {"attr": "href"}])
+def test_json_fields_cannot_use_html_options(option: dict[str, str]) -> None:
+    with pytest.raises(ValidationError, match="JSON needs path"):
+        json_config(fields={"id": option})
+
+
+def test_html_fields_cannot_use_path() -> None:
+    with pytest.raises(ValidationError, match="HTML needs selector"):
+        extract_config(fields={"url": {"path": "url"}})
+
+
+def test_invalid_paths_are_rejected() -> None:
+    with pytest.raises(ValidationError, match="must start with"):
+        json_config(item_path="jobs[*]")
+    with pytest.raises(ValidationError, match="invalid path"):
+        field_spec(path="a..b")
+
+
+def test_unix_dates_are_allowed() -> None:
+    assert field_spec(path="time", type="date", date_format="unix").date_format == "unix"
+
+
 def test_invalid_pattern_is_rejected() -> None:
     with pytest.raises(ValidationError, match="invalid regular expression"):
         field_spec(selector="p", pattern="(unclosed")
@@ -194,6 +233,7 @@ def test_fingerprint_ignores_order_defaults_and_limits() -> None:
 def test_fingerprint_changes_with_anything_that_affects_values() -> None:
     other_selector = {"name": {}, "price": {"selector": "i", "type": "decimal"}}
     assert fingerprint() != fingerprint(item_selector="tr")
+    assert json_config().fingerprint() != json_config(item_path="$[*]").fingerprint()
     assert fingerprint() != fingerprint(fields=other_selector)
 
 

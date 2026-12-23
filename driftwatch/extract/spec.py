@@ -20,7 +20,10 @@ from pydantic import (
 )
 from selectolax.lexbor import LexborHTMLParser, SelectolaxError
 
+from driftwatch.extract.json_path import parse_field_path, parse_item_path
+
 FIELD_NAME = r"^[a-z][a-z0-9_]*$"
+UNIX = "unix"
 NUMERIC_TYPES = frozenset({"int", "decimal"})
 
 _EMPTY_TREE = LexborHTMLParser("<html></html>")
@@ -77,6 +80,7 @@ class FieldSpec(BaseModel):
 
     selector: str | None = None
     attr: str | None = Field(default=None, min_length=1)
+    path: str | None = None
     type: FieldType = FieldType.STRING
     required: bool = True
     pattern: str | None = None
@@ -90,6 +94,13 @@ class FieldSpec(BaseModel):
     @classmethod
     def _valid_selector(cls, selector: str | None) -> str | None:
         return None if selector is None else check_selector(selector)
+
+    @field_validator("path")
+    @classmethod
+    def _valid_path(cls, path: str | None) -> str | None:
+        if path is not None:
+            parse_field_path(path)
+        return path
 
     @field_validator("pattern")
     @classmethod
@@ -105,7 +116,7 @@ class FieldSpec(BaseModel):
     @classmethod
     def _valid_date_format(cls, date_format: str | None) -> str | None:
         """strptime accepts almost anything, so round-trip a known date to catch nonsense."""
-        if date_format is not None:
+        if date_format is not None and date_format != UNIX:
             sample = datetime(2001, 2, 3)
             try:
                 parsed = datetime.strptime(sample.strftime(date_format), date_format)
@@ -166,11 +177,15 @@ class FieldSpec(BaseModel):
 
 
 class ExtractConfig(BaseModel):
-    """Find items with item_selector, then read every field relative to each item."""
+    """Find the items, then read every field relative to each item.
+
+    HTML pages use item_selector with selector and attr, JSON pages item_path with path.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    item_selector: str
+    item_selector: str | None = None
+    item_path: str | None = None
     key: tuple[str, ...] = Field(min_length=1)
     fields: dict[str, FieldSpec] = Field(min_length=1)
     max_quarantine_ratio: float = Field(default=0.1, ge=0, le=1)
@@ -179,8 +194,15 @@ class ExtractConfig(BaseModel):
 
     @field_validator("item_selector")
     @classmethod
-    def _valid_item_selector(cls, selector: str) -> str:
-        return check_selector(selector)
+    def _valid_item_selector(cls, selector: str | None) -> str | None:
+        return None if selector is None else check_selector(selector)
+
+    @field_validator("item_path")
+    @classmethod
+    def _valid_item_path(cls, path: str | None) -> str | None:
+        if path is not None:
+            parse_item_path(path)
+        return path
 
     @field_validator("fields")
     @classmethod
@@ -189,6 +211,18 @@ class ExtractConfig(BaseModel):
         if bad:
             raise ValueError(f"field names must match {FIELD_NAME}: {', '.join(bad)}")
         return fields
+
+    @model_validator(mode="after")
+    def _one_page_format(self) -> Self:
+        """CSS selectors can't read JSON and paths can't read HTML."""
+        if (self.item_selector is None) == (self.item_path is None):
+            raise ValueError("set either item_selector (HTML) or item_path (JSON)")
+        for name, spec in self.fields.items():
+            if self.is_json and (spec.selector is not None or spec.attr is not None):
+                raise ValueError(f"field {name!r} uses selector or attr, but JSON needs path")
+            if not self.is_json and spec.path is not None:
+                raise ValueError(f"field {name!r} uses path, but HTML needs selector")
+        return self
 
     @model_validator(mode="after")
     def _key_fields_exist_and_are_required(self) -> Self:
@@ -203,9 +237,21 @@ class ExtractConfig(BaseModel):
             raise ValueError("key lists the same field twice")
         return self
 
+    @property
+    def is_json(self) -> bool:
+        """Whether the pages are JSON instead of HTML."""
+        return self.item_path is not None
+
+    @property
+    def item_locator(self) -> str:
+        """The selector or path that finds the items."""
+        return self.item_selector or self.item_path or ""
+
     def fingerprint(self) -> str:
         """A hash of everything that affects extracted values, ignoring order and limits."""
         settings = self.model_dump(
-            mode="json", include={"item_selector", "key", "fields"}, exclude_defaults=True
+            mode="json",
+            include={"item_selector", "item_path", "key", "fields"},
+            exclude_defaults=True,
         )
         return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()

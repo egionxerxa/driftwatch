@@ -2,7 +2,7 @@
 
 Extraction turns a stored raw page into records. It runs in three stages, each in its own module, and each stage only does one job:
 
-1. **Read** (`driftwatch/extract/html.py`): decode the bytes, find the items, collect every raw string each field's selector matches.
+1. **Read** (`driftwatch/extract/html.py` or `json_page.py`): decode the bytes, find the items, collect every raw string each field's selector or path matches.
 2. **Judge** (`driftwatch/extract/validate.py`): turn those strings into typed values and decide whether each item is valid.
 3. **Decide for the run** (`driftwatch/extract/runner.py`): merge or reject duplicate keys, save records and quarantine, and decide whether the run passed.
 
@@ -42,6 +42,33 @@ Two details:
 Decoding is strict, in this order: byte order mark, `charset` in the `Content-Type` header, a `<meta>` charset in the first 4 KB, then utf-8. A page that doesn't decode fails with a message naming where the charset came from, instead of storing `cafÃ©`.
 
 Pages labelled `iso-8859-1` or `ascii` are decoded as `windows-1252`. Browsers do the same, because servers mislabel cp1252 pages so often that the web standard made the labels equivalent. Without this, curly quotes become invisible control characters.
+
+## Reading JSON
+
+A source with `item_path` instead of `item_selector` reads JSON. Everything after reading is shared with HTML: types, `map`, quarantine, drift and versions.
+
+```yaml
+extract:
+  item_path: $.jobs[*]
+  key: [id]
+  fields:
+    id:      { path: id, type: int }
+    company: { path: company.name, required: false }
+    posted:  { path: time, type: date, date_format: unix }
+```
+
+`item_path` starts at `$`, the whole page. `$` alone means the page is one item. A field's `path` starts at the item, and without `path` the field reads the item itself, for lists like `[1, 2, 3]`. Paths only know names, dots and `[*]` (every element). There is no `[0]`, because taking the first element is a guess. Names that contain dots, spaces or brackets can't be written.
+
+JSON has structure that HTML lacks, so more can be checked:
+
+- **A missing name or `null` is a missing value.** Anything else that doesn't fit the path, such as text where `company` should be an object, makes the field `invalid`, even if it's optional. So does a path that ends at an object or a list.
+- **Numbers keep the digits they were sent with**, so `0.10` never passes through a float. Exponents like `1e3` are rejected as unclear.
+- **`number_format: "1.234,56"` is refused for JSON numbers.** They always use a point, so `1.234` would become 1234. It still works for numbers sent as text.
+- **`true` and `false`** are read as those words. Use `map` to give them a meaning, with the words in quotes.
+- **A page fails** if it isn't valid JSON, contains `NaN`, or repeats a name inside one object, because parsers disagree about which copy counts.
+- **The content type must fit**: `application/json`, `text/json` or anything ending in `+json`. A block page sent as HTML is never parsed as data.
+
+HTML inside a JSON string is kept as it is.
 
 ## Judging: one value, clearly written
 
@@ -105,13 +132,13 @@ The last two columns are why this can't be detected automatically: both readings
 
 ### URLs and dates
 
-URLs are resolved against the page and must be absolute `http` or `https`. `javascript:`, `mailto:` and `ftp:` links are invalid. Dates are ISO 8601 unless the field sets `date_format`.
+URLs are resolved against the page and must be absolute `http` or `https`. `javascript:`, `mailto:` and `ftp:` links are invalid. Dates are ISO 8601 unless the field sets `date_format`. `date_format: unix` reads seconds since 1970 and gives the date in UTC. Milliseconds are rejected.
 
 ## Drift
 
 Quarantine is about one item. Drift is about the whole page no longer fitting the config (`find_drift()`):
 
-- `item_selector` matched nothing, or
+- `item_selector` or `item_path` matched nothing, or
 - a required field is missing on more than half of the page's items.
 
 An optional field that's empty everywhere is not drift: "no sale price today" is normal. Valid items on a drifting page are still saved, but the run fails.
@@ -120,7 +147,7 @@ An optional field that's empty everywhere is not drift: "no sale price today" is
 
 - **Duplicate keys.** The same item can be listed on two pages. If every copy has identical values, `merge_duplicates()` keeps the most recently fetched one and the summary counts the rest as merged. If the copies disagree, all of them are quarantined, because keeping either one would be a guess.
 - **Quarantine ratio.** `max_quarantine_ratio` (default 0.1) is the share of items allowed in quarantine before the run fails. Two bad items out of a thousand is noise; two out of three is a broken config.
-- **Failed pages.** A page that isn't HTML or doesn't decode is listed with its reason. The other pages are still processed, but the run fails.
+- **Failed pages.** A page in the wrong format or that doesn't decode is listed with its reason. The other pages are still processed, but the run fails.
 
 `driftwatch extract` exits `0` only with no failed pages, no drift and quarantine within the limit.
 

@@ -7,7 +7,8 @@ from typing import Any
 
 import pytest
 
-from driftwatch.extract.html import ParsedPage, parse_page
+from driftwatch.extract.html import parse_page
+from driftwatch.extract.page import ParsedPage
 from driftwatch.extract.spec import ExtractConfig, FieldSpec, NumberFormat
 from driftwatch.extract.validate import (
     FieldRejected,
@@ -192,6 +193,13 @@ def test_dates_default_to_iso() -> None:
 def test_dates_use_the_configured_format() -> None:
     spec = field(selector="time", type="date", date_format="%d %B %Y")
     assert check_field(spec, ["21 December 2026"], BASE) == date(2026, 12, 21)
+
+
+def test_unix_time_becomes_the_utc_date() -> None:
+    spec = field(path="time", type="date", date_format="unix")
+    assert check_field(spec, ["1797595271"], BASE) == date(2026, 12, 18)
+    for text in ("1797595271000", "2026-12-18", "-5", "1.5"):
+        assert rejected(spec, [text]).problem is Problem.INVALID
 
 
 def test_fixture_page_splits_into_valid_and_invalid_items() -> None:

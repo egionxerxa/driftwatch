@@ -15,6 +15,7 @@ What works today:
 - Conditional requests (`If-None-Match` / `If-Modified-Since`), so unchanged pages come back as `304` and aren't downloaded again.
 - Content-addressed raw storage on local disk, plus an `index.jsonl` per source.
 - Config-driven extraction with CSS selectors: an item selector, typed fields (`string`, `int`, `decimal`, `url`, `date`), a record key, and rules (`required`, `pattern`, `min`, `max`).
+- JSON pages and APIs, read with simple paths such as `$.jobs[*]` and checked by the same rules.
 - Fixed words turned into values (`star-rating Three` into `3`) and numbers in English or European format (`1,234.56` or `1.234,56`).
 - Strict validation. An item with a missing, ambiguous or unreadable field goes to quarantine with every reason, never into the records.
 - Drift detection: a page where the item selector matches nothing, or a required field is missing on most items, fails the run.
@@ -136,7 +137,23 @@ extract:
       required: false         # fields are required by default
 ```
 
-Unknown and repeated fields are rejected, so a typo can't be silently ignored. Selectors, patterns and date formats are checked when the config loads. See [Extraction and validation](docs/concepts/extraction-and-validation.md) for exactly what each rule accepts.
+For JSON, use `item_path` and `path` instead of `item_selector`, `selector` and `attr`:
+
+```yaml
+extract:
+  item_path: $.jobs[*]        # $ is the whole page, [*] every element of a list
+  key: [id]
+  fields:
+    id:
+      path: id                # relative to the item; dots go deeper, e.g. company.name
+      type: int
+    posted:
+      path: time
+      type: date
+      date_format: unix       # seconds since 1970
+```
+
+Unknown and repeated fields are rejected, so a typo can't be silently ignored. Selectors, paths, patterns and date formats are checked when the config loads. See [Extraction and validation](docs/concepts/extraction-and-validation.md) for exactly what each rule accepts.
 
 ## Roadmap
 
@@ -167,7 +184,10 @@ driftwatch/
     summary.py      FetchSummary
   extract/
     spec.py         ExtractConfig + FieldSpec, checked at load time
-    html.py         charset decoding, items and raw field values
+    page.py         ParsedPage and strict charset decoding
+    html.py         items and raw field values from HTML
+    json_page.py    items and raw field values from JSON
+    json_path.py    the paths used for JSON
     validate.py     type conversion, rules, quarantine reasons, drift
     runner.py       one extract run: latest raw pages -> records + quarantine
     summary.py      ExtractSummary
