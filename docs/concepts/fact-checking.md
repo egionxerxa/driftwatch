@@ -31,12 +31,35 @@ Only spaces and line breaks may differ, because they come from the page layout. 
 
 EDPB Statement 2/2026 says "Adopted on 10 November 2026" and, on the same page, "adopted on 17 December 2021" about another decision. Both dates are real quotes. `evidence: Adopted on {value}` accepts only the first. `{value}` is required, because otherwise a long quote with both dates would let the wrong one through.
 
+## Measuring accuracy
+
+`evals/edpb_documents.yaml` holds the right answers for 20 documents, each with a quote and page so that it can be verified. A document is identified by its hash, because a replaced PDF may have different answers. The PDFs themselves aren't in the repo.
+
+| Verdict | Meaning |
+|---|---|
+| `right` | An accepted value that matches |
+| `right_not_stated` | Correctly found nothing |
+| `wrong` | An accepted value that doesn't match. This is the dangerous one |
+| `missed` | Said "not stated", but the document does state it |
+| `rejected` | The answer failed a check, so nothing was stored |
+
+Two numbers summarize them. **Accuracy** is the share of accepted values that are right. **Found** is the share of stated facts that were found and right. Rejecting everything would give no wrong values but also find nothing, so neither number is enough alone.
+
+Ten documents are for tuning and ten are only for the final score. Improving a prompt until it fits the test documents would make the score meaningless.
+
+### Fixed rules as the score to beat
+
+Each fact can have a `rule`, a regular expression that finds it without a model. A model is only worth its time where it beats the rule. Rule answers go through the same checks.
+
+On these 20 documents the rules find 58 of 60 stated facts, with no wrong values. They miss "July 7th 2026", which is written differently from every other date, and a company that isn't called a "Group". The score is flattering, because the rules were written after reading all 20 covers.
+
 ## Known limits
 
 - **A proven answer can still be wrong.** The checks show that the text is there, not that it answers the question. A real company name can be the wrong company. Only a comparison with hand-checked answers can measure that.
 - **"Not stated" can't be proven**, since there is nothing to quote.
 - PDF text can glue a footnote number to a word, as in `6 July 20181`. A quote that ends there is rejected, even though a person would accept it.
 - A quote can't continue on the next page.
+- Twenty documents from one website are a small sample. A few percent difference means nothing.
 
 ## Interview questions
 

@@ -58,7 +58,7 @@ def check_answer(spec: FactSpec, answer: Answer, pages: Sequence[str]) -> Fact:
     """The quote must be on the page, the value in the quote, and the value must be valid."""
     if answer.value is None:
         return Fact(check_field(spec.field, [], ""))
-    value, quote = _one_line(answer.value), _one_line(answer.quote or "")
+    value, quote = one_line(answer.value), one_line(answer.quote or "")
     if not value:
         raise FieldRejected(Problem.INVALID, "the value is empty")
     if not quote:
@@ -66,7 +66,7 @@ def check_answer(spec: FactSpec, answer: Answer, pages: Sequence[str]) -> Fact:
     page = answer.page
     if page is None or not 1 <= page <= min(spec.last_page, len(pages)):
         raise FieldRejected(Problem.WRONG_PAGE, f"page {page} is not one of the pages to read")
-    if not contains(_one_line(pages[page - 1]), quote):
+    if not contains(one_line(pages[page - 1]), quote):
         raise FieldRejected(Problem.QUOTE_NOT_FOUND, f"{quote!r} is not on page {page}")
     if not contains(quote, value):
         raise FieldRejected(Problem.VALUE_NOT_IN_QUOTE, f"{value!r} is not in {quote!r}")
@@ -88,6 +88,6 @@ def contains(text: str, part: str) -> bool:
     return re.search(before + re.escape(part) + after, text) is not None
 
 
-def _one_line(text: str) -> str:
+def one_line(text: str) -> str:
     """Line breaks and repeated spaces come from the PDF's layout, so they don't count."""
     return " ".join(text.split())

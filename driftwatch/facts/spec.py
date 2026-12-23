@@ -1,5 +1,6 @@
 """One fact to look for in a PDF, and what an answer must satisfy."""
 
+import re
 from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -13,6 +14,7 @@ class FactSpec(BaseModel):
     """What to ask, and the rules for the answer.
 
     evidence is text the quote must contain, with {value} standing for the answer.
+    rule is a regular expression that finds the answer without a model.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -24,6 +26,7 @@ class FactSpec(BaseModel):
     pattern: str | None = None
     date_format: str | None = Field(default=None, min_length=1)
     evidence: str | None = None
+    rule: str | None = None
 
     @field_validator("pattern")
     @classmethod
@@ -34,6 +37,14 @@ class FactSpec(BaseModel):
     @classmethod
     def _valid_date_format(cls, date_format: str | None) -> str | None:
         return None if date_format is None else check_date_format(date_format)
+
+    @field_validator("rule")
+    @classmethod
+    def _valid_rule(cls, rule: str | None) -> str | None:
+        """The group is the value and the whole match is the quote."""
+        if rule is not None and re.compile(check_pattern(rule)).groups != 1:
+            raise ValueError("rule must have exactly one group, around the value")
+        return rule
 
     @field_validator("evidence")
     @classmethod

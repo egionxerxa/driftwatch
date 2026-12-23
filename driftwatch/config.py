@@ -157,14 +157,14 @@ def list_sources(sources_dir: Path) -> list[SourceConfig]:
 
 def load_source_file(path: Path) -> SourceConfig:
     """Parse one YAML file into a SourceConfig, or raise ConfigError naming the problem."""
-    data = _read_yaml_mapping(path)
+    data = read_yaml_mapping(path)
     try:
         return SourceConfig.model_validate(data)
     except ValidationError as exc:
         raise ConfigError(format_validation_error(str(path), exc)) from exc
 
 
-def _read_yaml_mapping(path: Path) -> dict[str, Any]:
+def read_yaml_mapping(path: Path) -> dict[str, Any]:
     """Read a YAML file whose top level must be a mapping."""
     try:
         data = yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueKeyLoader)

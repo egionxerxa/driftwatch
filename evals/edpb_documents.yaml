@@ -1,0 +1,354 @@
+source: edpb_documents
+documents:
+  - url: https://www.edpb.europa.eu/system/files/2026-12/edpb_opinion_202639_fr-sa-for-processors_eu_seal_en.pdf
+    sha256: 9ee1c70a1b4a5eb3cffacea394ec6d8fb2b6f97153f712d8f848384fc9c9f160
+    group: tune
+    answers:
+      number:
+        value: "39/2026"
+        quote: "Opinion 39/2026"
+        page: 1
+      adopted:
+        value: 2026-12-15
+        quote: "Adopted on 15 December 2026"
+        page: 1
+      authority:
+        value: "FR SA"
+        quote: "on the FR SA"
+        page: 1
+      organisation: null
+  - url: https://www.edpb.europa.eu/system/files/2026-12/edpb_opinion_202638_scopeofarticle10gdpr_en_.pdf
+    sha256: 2cfea0f6657c6dbb9ccace05cf5cda8159b8c1afc0b3eda8b9215bf0c6929b4c
+    group: test
+    answers:
+      number:
+        value: "38/2026"
+        quote: "Opinion 38/2026"
+        page: 1
+      adopted:
+        value: 2026-12-15
+        quote: "Adopted on 15 December 2026"
+        page: 1
+      authority:
+        value: "Swedish supervisory authority"
+        also: ["SE SA"]
+        quote: "The Swedish supervisory authority (‘SE SA’) requested the EDPB to issue an opinion"
+        page: 2
+      organisation: null
+  - url: https://www.edpb.europa.eu/system/files/2026-12/edpb_opinion_202636_accreditationrequirements_es-sa_en.pdf
+    sha256: 86309c115cd4fe23703892e2ef1549dbf307102ea58dd33d08d4e470199ede0e
+    group: tune
+    answers:
+      number:
+        value: "36/2026"
+        quote: "Opinion 36/2026"
+        page: 1
+      adopted:
+        value: 2026-12-15
+        quote: "Adopted on 15 December 2026"
+        page: 1
+      authority:
+        value: "supervisory authority of Spain"
+        also: ["competent supervisory authority of Spain", "ES SA"]
+        quote: "decision of the competent supervisory authority of Spain (ES SA)"
+        page: 1
+      organisation: null
+  - url: https://www.edpb.europa.eu/system/files/2026-12/edpb_opinion_202637_inveo_it-sa_nationalcertificationcriteria_en.pdf
+    sha256: 74b57481accdd8efeab195fbd05cbe70667b386537ac4a79ae09391891c4f7bc
+    group: test
+    answers:
+      number:
+        value: "37/2026"
+        quote: "Opinion 37/2026"
+        page: 1
+      adopted:
+        value: 2026-12-15
+        quote: "Adopted on 15 December 2026"
+        page: 1
+      authority:
+        value: "Italian Supervisory Authority"
+        also: ["IT SA"]
+        quote: "decision of the Italian Supervisory Authority (IT SA)"
+        page: 1
+      organisation:
+        value: "INVEO SRL"
+        also: ["INVEO"]
+        quote: "certification criteria from INVEO SRL"
+        page: 1
+  - url: https://www.edpb.europa.eu/system/files/2026-11/edpb_statement_202602_statement_on_republic_of_korea_adequacy_first-review_en.pdf
+    sha256: 5e54959aa74920a66b4cdbb0c025eb274d7c276769dee07dfd8fac81802a7667
+    group: tune
+    answers:
+      number:
+        value: "2/2026"
+        quote: "Statement 2/2026"
+        page: 1
+      adopted:
+        value: 2026-11-10
+        quote: "Adopted on 10 November 2026"
+        page: 1
+      authority: null
+      organisation: null
+  - url: https://www.edpb.europa.eu/system/files/2026-11/edpb_opinion_202630_bcr-c_ccep_en.pdf
+    sha256: 381da57286da1966206d95a29618984f6ae76a6d3dca638f9788e8d5ef3e672f
+    group: test
+    answers:
+      number:
+        value: "30/2026"
+        quote: "Opinion 30/2026"
+        page: 1
+      adopted:
+        value: 2026-11-10
+        quote: "Adopted on 10 November 2026"
+        page: 1
+      authority:
+        value: "Belgian Supervisory Authority"
+        quote: "decision of the Belgian Supervisory Authority"
+        page: 1
+      organisation:
+        value: "CCEP Group"
+        also: ["CCEP"]
+        quote: "Rules of the CCEP Group"
+        page: 1
+  - url: https://www.edpb.europa.eu/system/files/2026-11/edpb_opinion_202629_optimizely_bcr-p_en.pdf
+    sha256: 42e7b0205d2d3062227f6dc6dbfc75843157e863ff53f7035d8190d5460f6ec0
+    group: tune
+    answers:
+      number:
+        value: "29/2026"
+        quote: "Opinion 29/2026"
+        page: 1
+      adopted:
+        value: 2026-11-10
+        quote: "Adopted on 10 November 2026"
+        page: 1
+      authority:
+        value: "Swedish Supervisory Authority"
+        quote: "decision of the Swedish Supervisory Authority"
+        page: 1
+      organisation:
+        value: "Optimizely Group"
+        also: ["Optimizely"]
+        quote: "Rules of the Optimizely Group"
+        page: 1
+  - url: https://www.edpb.europa.eu/system/files/2026-11/edpb_recommendations202601_bcr-p_v2_en.pdf
+    sha256: 07a39eba51840cfb2ba085faadc6b105bf4b95fd72726b8111358c1a2297a783
+    group: test
+    answers:
+      number:
+        value: "1/2026"
+        quote: "Recommendations 1/2026"
+        page: 1
+      adopted:
+        value: 2026-11-10
+        quote: "Adopted on 10 November 2026"
+        page: 1
+      authority: null
+      organisation: null
+  - url: https://www.edpb.europa.eu/system/files/2026-11/edpb_guidelines_202401_legitimateinterest_v2_en.pdf
+    sha256: bdf1385cc8a3bc93dc0f449e1b001c19dd14902b86f357f378229264e3c4546b
+    group: tune
+    answers:
+      number:
+        value: "1/2024"
+        quote: "Guidelines 1/2024"
+        page: 1
+      adopted:
+        value: 2026-11-10
+        quote: "Adopted on 10 November 2026"
+        page: 1
+      authority: null
+      organisation: null
+  - url: https://www.edpb.europa.eu/system/files/2026-10/edpb_opinion_272026_hcl_tech_bcr-c_en.pdf
+    sha256: 58357ff60fc5cf22a22bf612fc66d51f3e1df86f2242f0e4d87aa414af80df26
+    group: test
+    answers:
+      number:
+        value: "27/2026"
+        quote: "Opinion 27/2026"
+        page: 1
+      adopted:
+        value: 2026-10-13
+        quote: "Adopted on 13 October 2026"
+        page: 1
+      authority:
+        value: "Irish Supervisory Authority"
+        quote: "decision of the Irish Supervisory Authority"
+        page: 1
+      organisation:
+        value: "HCL Tech Group"
+        also: ["HCL Tech"]
+        quote: "Rules of the HCL Tech Group"
+        page: 1
+  - url: https://www.edpb.europa.eu/system/files/2026-10/edpb_opinion_202625_snowflake_bcr-c_en.pdf
+    sha256: d91454d0d3215fb02b12eea066ea340f4729d110216d4fc4cf98778eafc97f69
+    group: tune
+    answers:
+      number:
+        value: "25/2026"
+        quote: "Opinion 25/2026"
+        page: 1
+      adopted:
+        value: 2026-10-13
+        quote: "Adopted on 13 October 2026"
+        page: 1
+      authority:
+        value: "Dutch Supervisory Authority"
+        quote: "decision of the Dutch Supervisory Authority"
+        page: 1
+      organisation:
+        value: "Snowflake Group"
+        also: ["Snowflake"]
+        quote: "Rules of the Snowflake Group"
+        page: 1
+  - url: https://www.edpb.europa.eu/system/files/2026-10/edpb_opinion_242026_fr_sa_michelin_bcr-c_en_0.pdf
+    sha256: cc171946c364de9d3fa668be115278226118779e72de231e40e80a848aae1dd5
+    group: test
+    answers:
+      number:
+        value: "24/2026"
+        quote: "Opinion 24/2026"
+        page: 1
+      adopted:
+        value: 2026-10-13
+        quote: "Adopted on 13 October 2026"
+        page: 1
+      authority:
+        value: "French Supervisory Authority"
+        quote: "decision of the French Supervisory Authority"
+        page: 1
+      organisation:
+        value: "Michelin Group"
+        also: ["Michelin"]
+        quote: "Rules of the Michelin Group"
+        page: 1
+  - url: https://www.edpb.europa.eu/system/files/2026-11/20261013_edpb_012026_statement_smart-glasses_en.pdf
+    sha256: 75b46fa5606e01b4242660432b4440478e0b8e72214198f3c4fe4359423dcf59
+    group: tune
+    answers:
+      number:
+        value: "01/2026"
+        quote: "Statement 01/2026"
+        page: 1
+      adopted:
+        value: 2026-10-13
+        quote: "Adopted on 13 October 2026"
+        page: 1
+      authority: null
+      organisation: null
+  - url: https://www.edpb.europa.eu/system/files/2026-09/edpb_guidelines_202604_imposing-administrative-fines_v1_en_0.pdf
+    sha256: 4ca5012a745f80a643ea114fb1fa5f1b57e491f7e01406e4a8860623a2f57383
+    group: test
+    answers:
+      number:
+        value: "04/2026"
+        quote: "Guidelines 04/2026"
+        page: 1
+      adopted:
+        value: 2026-09-17
+        quote: "Adopted on 17 September 2026"
+        page: 1
+      authority: null
+      organisation: null
+  - url: https://www.edpb.europa.eu/system/files/2026-09/edpb_opinion_202623_no_sa_tgs-group_en.pdf
+    sha256: 8c82ef2f59ca8bff05cd9a2389350f29504b41e15f8210af5b92c0ccecbe4041
+    group: tune
+    answers:
+      number:
+        value: "23/2026"
+        quote: "Opinion 23/2026"
+        page: 1
+      adopted:
+        value: 2026-09-17
+        quote: "Adopted on 17 September 2026"
+        page: 1
+      authority:
+        value: "Norwegian Supervisory Authority"
+        quote: "decision of the Norwegian Supervisory Authority"
+        page: 1
+      organisation:
+        value: "TGS Group"
+        also: ["TGS"]
+        quote: "Rules of the TGS Group"
+        page: 1
+  - url: https://www.edpb.europa.eu/system/files/2026-09/edpb_opinion_202622_nl_sa_dsm-group_en.pdf
+    sha256: 3e3d105366c678a4b26a652463ef3c8a5c6a7622bc56a0a9320581ac30edf684
+    group: test
+    answers:
+      number:
+        value: "22/2026"
+        quote: "Opinion 22/2026"
+        page: 1
+      adopted:
+        value: 2026-09-17
+        quote: "Adopted on 17 September 2026"
+        page: 1
+      authority:
+        value: "Dutch Supervisory Authority"
+        quote: "decision of the Dutch Supervisory Authority"
+        page: 1
+      organisation:
+        value: "DSM Firmenich Group"
+        also: ["DSM Firmenich"]
+        quote: "Rules of the DSM Firmenich Group"
+        page: 1
+  - url: https://www.edpb.europa.eu/system/files/2026-09/edpb_guidelines_202602_anonymisation_v1_en_0.pdf
+    sha256: 75c68c5551e5acd8bc4702076602da7d63e7170bb3e7916e232c40529ea955b1
+    group: tune
+    answers:
+      number:
+        value: "02/2026"
+        quote: "Guidelines 02/2026"
+        page: 1
+      adopted:
+        value: 2026-07-07
+        quote: "Adopted on 07 July 2026"
+        page: 1
+      authority: null
+      organisation: null
+  - url: https://www.edpb.europa.eu/system/files/2026-07/edpb_guidelines_2020603_webscraping_v1_en_0.pdf
+    sha256: f27807865e3df3ec8866ef1f23f327225bbd48b0ea9f750957193ed1468ece11
+    group: test
+    answers:
+      number:
+        value: "03/2026"
+        quote: "Guidelines 03/2026"
+        page: 1
+      adopted:
+        value: 2026-07-07
+        quote: "Adopted on 07 July 2026"
+        page: 1
+      authority: null
+      organisation: null
+  - url: https://www.edpb.europa.eu/system/files/2026-07/edpb_template_2026_cross-regulatory_cooperation_agreement_en.pdf
+    sha256: 43faf7f82b6eb1a649289726767f103d4133143f88321f03537db43fa5f72858
+    group: tune
+    answers:
+      number: null
+      adopted:
+        value: 2026-07-07
+        quote: "Adopted by the EDPB on July 7th 2026"
+        page: 1
+      authority: null
+      organisation: null
+  - url: https://www.edpb.europa.eu/system/files/2026-06/edpb_opinion_202618_rubrik_bcr-c_en.pdf
+    sha256: ef95a12208d77b768e9b92c3e48ba1697cf56c903ebd8f27d138c8ae29242823
+    group: test
+    answers:
+      number:
+        value: "18/2026"
+        quote: "Opinion 18/2026"
+        page: 1
+      adopted:
+        value: 2026-06-08
+        quote: "Adopted on 08 June 2026"
+        page: 1
+      authority:
+        value: "Dutch Supervisory Authority"
+        quote: "decision of the Dutch Supervisory Authority"
+        page: 1
+      organisation:
+        value: "Rubrik Group"
+        also: ["Rubrik"]
+        quote: "Rules of the Rubrik Group"
+        page: 1
