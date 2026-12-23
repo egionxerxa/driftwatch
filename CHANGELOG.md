@@ -4,6 +4,7 @@
 
 ### Added
 
+- `read_pdf()` reads PDF text page by page. Scanned, encrypted, damaged and garbled PDFs fail with a reason. No source uses it yet.
 - `follow` goes from a list to the pages it links to: one level deep, same host only, with a required `max_pages`.
 - `hackernews_jobs` source, using the official API.
 - `track_gone: false` for lists that only show the newest items.

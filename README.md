@@ -27,7 +27,7 @@ What works today:
 - A saved report for every run.
 - A CLI with `driftwatch sources`, `fetch`, `extract`, `run`, `report` and `changes`.
 
-What doesn't exist yet: PDFs, LLM extraction and everything else in the roadmap below.
+What doesn't exist yet: sources that use PDFs (the PDF reader is there, but no command calls it yet), LLM extraction and everything else in the roadmap below.
 
 ## Quick start
 
@@ -201,6 +201,7 @@ driftwatch/
     json_page.py    items and raw field values from JSON
     json_path.py    the paths used for JSON
     links.py        FollowConfig, links from a list to its pages
+    pdf.py          PDF text page by page, refusing scans and damaged files
     validate.py     type conversion, rules, quarantine reasons, drift
     runner.py       one extract run: latest raw pages -> records + quarantine
     summary.py      ExtractSummary
@@ -235,6 +236,7 @@ MongoDB collections: `records`, `record_versions`, `quarantine`, `fetch_state` a
 - [Retries and backoff](docs/concepts/retries-and-backoff.md)
 - [Raw storage](docs/concepts/raw-storage.md)
 - [Extraction and validation](docs/concepts/extraction-and-validation.md)
+- [PDF text](docs/concepts/pdf-text.md)
 - [Change tracking](docs/concepts/change-tracking.md)
 - [MongoDB storage](docs/concepts/mongodb-storage.md)
 
