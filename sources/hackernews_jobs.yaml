@@ -1,0 +1,30 @@
+name: hackernews_jobs
+description: Job posts from the official Hacker News API
+user_agent: "DriftwatchBot/0.3 (+https://github.com/egionxerxa/driftwatch)"
+urls:
+  - https://hacker-news.firebaseio.com/v0/jobstories.json
+fetch:
+  min_interval_seconds: 1.0
+  max_concurrency: 2
+follow:
+  path: $[*]
+  url: https://hacker-news.firebaseio.com/v0/item/{}.json
+  max_pages: 30
+extract:
+  item_path: $
+  key: [id]
+  track_gone: false
+  fields:
+    id:
+      path: id
+      type: int
+    title:
+      path: title
+    url:
+      path: url
+      type: url
+      required: false
+    posted:
+      path: time
+      type: date
+      date_format: unix

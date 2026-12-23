@@ -141,6 +141,8 @@ Quarantine is about one item. Drift is about the whole page no longer fitting th
 - `item_selector` or `item_path` matched nothing, or
 - a required field is missing on more than half of the page's items.
 
+Pages reached through `follow` usually hold one item each, where one missing field would already be "more than half". For these sources, missing fields are counted over all followed pages together.
+
 An optional field that's empty everywhere is not drift: "no sale price today" is normal. Valid items on a drifting page are still saved, but the run fails.
 
 ## Deciding for the run

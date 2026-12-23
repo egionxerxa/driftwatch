@@ -18,6 +18,7 @@ from pydantic import (
 from yaml.composer import ComposerError
 
 from driftwatch.errors import ConfigError, SourceNotFoundError
+from driftwatch.extract.links import FollowConfig
 from driftwatch.extract.spec import ExtractConfig
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
@@ -61,6 +62,7 @@ class SourceConfig(BaseModel):
     user_agent: str = Field(min_length=1)
     urls: tuple[HttpUrl, ...] = Field(min_length=1)
     fetch: FetchConfig = FetchConfig()
+    follow: FollowConfig | None = None
     extract: ExtractConfig | None = None
 
     @field_validator("urls")

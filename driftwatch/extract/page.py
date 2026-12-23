@@ -12,6 +12,8 @@ BOMS = (
     (codecs.BOM_UTF16_BE, "utf-16-be"),
 )
 HEADER_CHARSET = re.compile(r"""charset\s*=\s*["']?([\w.:-]+)""", re.IGNORECASE)
+HTML_TYPES = frozenset({"text/html", "application/xhtml+xml"})
+JSON_TYPES = frozenset({"application/json", "text/json"})
 READ_AS_WINDOWS_1252 = frozenset({"iso8859-1", "ascii"})
 
 RawItem = dict[str, list[str]]
@@ -27,6 +29,17 @@ class ParsedPage:
     base_url: str
     items: list[RawItem]
     unreadable: dict[tuple[int, str], str] = field(default_factory=dict)
+
+
+def check_content_type(content_type: str | None, expect_json: bool) -> None:
+    """Fail if the server says the page isn't in the format the config reads."""
+    media_type = (content_type or "").split(";")[0].strip().lower()
+    if not media_type:
+        return
+    if expect_json and media_type not in JSON_TYPES and not media_type.endswith("+json"):
+        raise ExtractionError(f"content type {media_type!r} is not JSON")
+    if not expect_json and media_type not in HTML_TYPES:
+        raise ExtractionError(f"content type {media_type!r} is not HTML")
 
 
 def decode_body(

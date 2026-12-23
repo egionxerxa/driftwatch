@@ -3,7 +3,7 @@
 import logging
 import uuid
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +12,8 @@ from driftwatch.config import SourceConfig
 from driftwatch.errors import ConfigError, ExtractionError
 from driftwatch.extract.html import parse_page
 from driftwatch.extract.json_page import parse_json_page
-from driftwatch.extract.page import ParsedPage
+from driftwatch.extract.links import collect_links
+from driftwatch.extract.page import ParsedPage, RawItem, check_content_type
 from driftwatch.extract.spec import ExtractConfig
 from driftwatch.extract.summary import ExtractSummary
 from driftwatch.extract.validate import (
@@ -22,6 +23,7 @@ from driftwatch.extract.validate import (
     Problem,
     ValidItem,
     Value,
+    find_drift,
     validate_page,
 )
 from driftwatch.log import kv
@@ -39,9 +41,6 @@ from driftwatch.track.health import suspicious_changes
 from driftwatch.track.versions import find_absent, gone_versions, next_version
 
 logger = logging.getLogger(__name__)
-
-HTML_TYPES = frozenset({"text/html", "application/xhtml+xml"})
-JSON_TYPES = frozenset({"application/json", "text/json"})
 
 
 @dataclass(frozen=True)
@@ -77,23 +76,26 @@ def run_extract(
     accept_changes: bool = False,
     now: datetime | None = None,
 ) -> ExtractSummary:
-    """Extract every configured URL's latest raw copy and save records and quarantine.
+    """Extract the latest raw copy of every page and save records and quarantine.
 
     Records are held back if suspiciously many changed or vanished, unless accept_changes is set.
     """
     spec = extract_spec(config)
     extracted_at = now or datetime.now(UTC)
     summary = ExtractSummary(config.name, spec.max_quarantine_ratio)
-    documents = latest_documents(config, RawIndex(data_dir, config.name), summary)
-    items = _read_items(documents, LocalBlobStore(data_dir), spec, summary, extracted_at)
+    blobs = LocalBlobStore(data_dir)
+    lists, documents = _find_documents(config, RawIndex(data_dir, config.name), blobs, summary)
+    items = _read_items(documents, blobs, config, spec, summary, extracted_at)
     unique = _resolve_duplicates(items, spec, summary, extracted_at)
 
     current = store.load_current(config.name)
     config_hash = spec.fingerprint()
     records = [_record(config.name, found, config_hash, extracted_at) for found in unique]
     versions = [next_version(record, current.get(record.identity)) for record in records]
-    absent = find_absent(current, items.seen, {str(url) for url in config.urls})
-    versions.extend(_prove_gone(absent, documents, items.unidentified, summary))
+    if spec.track_gone:
+        pages = None if config.follow else {str(url) for url in config.urls}
+        absent = find_absent(current, items.seen, pages)
+        versions.extend(_prove_gone(absent, lists + documents, items.unidentified, summary))
 
     summary.quarantined = len(items.quarantined)
     summary.changes.update(version.change.kind for version in versions)
@@ -109,18 +111,27 @@ def run_extract(
 def _read_items(
     documents: list[RawDocument],
     blobs: BlobStore,
+    config: SourceConfig,
     spec: ExtractConfig,
     summary: ExtractSummary,
     extracted_at: datetime,
 ) -> _Items:
-    """Parse and validate every page, noting which records were seen even if rejected."""
+    """Parse and validate every page, noting which records were seen even if rejected.
+
+    Followed pages hold one item each, so missing fields are judged over all of them together.
+    """
     items = _Items()
+    followed: list[RawItem] = []
     for document in documents:
         summary.pages += 1
         checked = _check_document(document, blobs, spec, summary)
         if checked is None:
             continue
         page, check = checked
+        if config.follow and page.items:
+            followed.extend(page.items)
+        else:
+            _add_drift(document.url, check.drift, summary)
         for valid in check.valid:
             found = _Found(document, page, valid, record_key(spec, valid.values))
             items.found.append(found)
@@ -131,7 +142,15 @@ def _read_items(
                 items.seen.add(tuple(record_key(spec, invalid.values).items()))
             else:
                 items.unidentified += 1
+    if followed:
+        _add_drift(str(config.urls[0]), find_drift(followed, spec), summary)
     return items
+
+
+def _add_drift(url: str, messages: list[str], summary: ExtractSummary) -> None:
+    for message in messages:
+        summary.drift.append((url, message))
+        logger.warning(kv("drift", url=url, reason=message))
 
 
 def _resolve_duplicates(
@@ -171,18 +190,31 @@ def extract_spec(config: SourceConfig) -> ExtractConfig:
     return config.extract
 
 
-def latest_documents(
-    config: SourceConfig, index: RawIndex, summary: ExtractSummary
-) -> list[RawDocument]:
-    """The newest index entry for each configured URL, in config order."""
+def _find_documents(
+    config: SourceConfig, index: RawIndex, blobs: BlobStore, summary: ExtractSummary
+) -> tuple[list[RawDocument], list[RawDocument]]:
+    """The list pages, if the source follows links, and the pages that hold the items."""
     latest = index.latest()
+    configured = _latest_documents(config.name, map(str, config.urls), latest, summary)
+    if config.follow is None:
+        return [], configured
+    links = collect_links(configured, blobs, config.follow)
+    summary.failed_pages.extend(links.problems)
+    summary.links_over_limit = links.over_limit
+    return configured, _latest_documents(config.name, links.urls, latest, summary)
+
+
+def _latest_documents(
+    source: str, urls: Iterable[str], latest: Mapping[str, RawDocument], summary: ExtractSummary
+) -> list[RawDocument]:
+    """The newest index entry for each URL, in the given order."""
     documents = []
-    for url in (str(u) for u in config.urls):
+    for url in urls:
         if url in latest:
             documents.append(latest[url])
         else:
             summary.missing_raw += 1
-            logger.info(kv("no_raw_copy", source=config.name, url=url))
+            logger.info(kv("no_raw_copy", source=source, url=url))
     return documents
 
 
@@ -190,6 +222,8 @@ def why_absence_is_unproven(
     documents: list[RawDocument], summary: ExtractSummary, unidentified: int
 ) -> str | None:
     """Why a missing record might still be on the site, or None if we saw everything."""
+    if summary.links_over_limit:
+        return "the list has more links than follow.max_pages allows"
     run_ids = {document.run_id for document in documents}
     if summary.missing_raw or len(run_ids) != 1 or None in run_ids:
         return "the pages don't all come from one fetch run"
@@ -203,31 +237,16 @@ def why_absence_is_unproven(
 def _check_document(
     document: RawDocument, blobs: BlobStore, spec: ExtractConfig, summary: ExtractSummary
 ) -> tuple[ParsedPage, PageCheck] | None:
-    """Parse and validate one page, recording failures and drift on the summary."""
+    """Parse and validate one page, recording a failure on the summary."""
     try:
-        check_content_type(document.content_type, spec)
+        check_content_type(document.content_type, spec.is_json)
         parse = parse_json_page if spec.is_json else parse_page
         page = parse(blobs.get(document.blob_key), document.content_type, document.page_url, spec)
     except ExtractionError as exc:
         summary.failed_pages.append((document.url, str(exc)))
         logger.warning(kv("page_failed", url=document.url, reason=exc))
         return None
-    check = validate_page(page, spec)
-    for message in check.drift:
-        summary.drift.append((document.url, message))
-        logger.warning(kv("drift", url=document.url, reason=message))
-    return page, check
-
-
-def check_content_type(content_type: str | None, spec: ExtractConfig) -> None:
-    """Fail if the server says the page isn't in the format the config reads."""
-    media_type = (content_type or "").split(";")[0].strip().lower()
-    if not media_type:
-        return
-    if spec.is_json and media_type not in JSON_TYPES and not media_type.endswith("+json"):
-        raise ExtractionError(f"content type {media_type!r} is not JSON")
-    if not spec.is_json and media_type not in HTML_TYPES:
-        raise ExtractionError(f"content type {media_type!r} is not HTML")
+    return page, validate_page(page, spec)
 
 
 def record_key(spec: ExtractConfig, values: Mapping[str, Value | None]) -> dict[str, str]:

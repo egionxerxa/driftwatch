@@ -14,6 +14,7 @@ class ExtractSummary:
     max_quarantine_ratio: float
     pages: int = 0
     missing_raw: int = 0
+    links_over_limit: int = 0
     changes: Counter[ChangeKind] = field(default_factory=Counter)
     duplicates_merged: int = 0
     quarantined: int = 0

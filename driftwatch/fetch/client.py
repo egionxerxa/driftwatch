@@ -9,7 +9,7 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 
-from driftwatch.config import SourceConfig
+from driftwatch.config import LOCAL_HOSTS, SourceConfig
 from driftwatch.fetch.classify import classify, header_value
 from driftwatch.fetch.ratelimit import Clock, DomainRateLimiter, Sleep, domain_key
 from driftwatch.fetch.robots import RobotsPolicy
@@ -27,17 +27,17 @@ MAX_BLOCKS_PER_DOMAIN = 3
 BASE_DELAY_SECONDS = 1.0
 MAX_DELAY_SECONDS = 30.0
 MAX_RETRY_AFTER_SECONDS = 60.0
+MAX_REDIRECTS = 10
 
 
 def build_client(
     config: SourceConfig, transport: httpx.AsyncBaseTransport | None = None
 ) -> httpx.AsyncClient:
-    """An httpx client with our User-Agent, timeouts and redirect following."""
+    """An httpx client with our User-Agent and timeouts; HttpFetcher follows redirects itself."""
     timeout = config.fetch.timeout_seconds
     return httpx.AsyncClient(
         headers={"User-Agent": config.user_agent},
         timeout=httpx.Timeout(timeout, connect=min(10.0, timeout)),
-        follow_redirects=True,
         transport=transport,
     )
 
@@ -76,6 +76,10 @@ def conditional_headers(validators: Validators | None) -> dict[str, str]:
     return headers
 
 
+class RedirectDisallowed(Exception):
+    """A page redirected to a URL that robots.txt forbids."""
+
+
 class HttpFetcher:
     """Fetches single URLs politely and reports exactly what happened."""
 
@@ -94,11 +98,7 @@ class HttpFetcher:
         self._sleep = sleep
         self._rng = rng or random.Random()
         self.limiter = DomainRateLimiter(config.fetch.min_interval_seconds, clock, sleep)
-        self._robots = (
-            RobotsPolicy(client, config.user_agent, self.limiter)
-            if config.fetch.respect_robots
-            else None
-        )
+        self._robots = RobotsPolicy(client, config.user_agent, self.limiter)
         self._semaphore = asyncio.Semaphore(config.fetch.max_concurrency)
         self._block_counts: dict[str, int] = {}
 
@@ -106,7 +106,7 @@ class HttpFetcher:
         """Fetch one URL: robots check, then rate-limited attempts with retries."""
         started = self._clock()
         async with self._semaphore:
-            if self._robots is not None and not await self._robots.can_fetch(url):
+            if not await self._is_allowed(url):
                 result = self._result_without_response(
                     url, FetchOutcome.DISALLOWED_BY_ROBOTS, 0, started
                 )
@@ -170,7 +170,12 @@ class HttpFetcher:
     ) -> FetchResult:
         """Send one request and turn the response, or the failure, into a FetchResult."""
         try:
-            response = await self._client.get(url, headers=conditional_headers(validators))
+            response = await self._get(url, conditional_headers(validators))
+        except RedirectDisallowed as exc:
+            logger.warning(kv("redirect_disallowed", url=url, target=exc))
+            return self._result_without_response(
+                url, FetchOutcome.DISALLOWED_BY_ROBOTS, attempt, started
+            )
         except httpx.HTTPError as exc:
             logger.warning(kv("network_error", url=url, error=type(exc).__name__))
             return self._result_without_response(url, FetchOutcome.NETWORK_ERROR, attempt, started)
@@ -191,6 +196,27 @@ class HttpFetcher:
             fetched_at=datetime.now(UTC),
             body=response.content if outcome is FetchOutcome.OK else None,
         )
+
+    async def _get(self, url: str, headers: dict[str, str]) -> httpx.Response:
+        """Send a GET and follow redirects, each checked and rate limited like any other URL."""
+        response = await self._client.get(url, headers=headers, follow_redirects=False)
+        for _ in range(MAX_REDIRECTS):
+            if response.next_request is None:
+                return response
+            target = str(response.next_request.url)
+            if not await self._is_allowed(target):
+                raise RedirectDisallowed(target)
+            await self.limiter.wait(domain_key(target))
+            response = await self._client.send(response.next_request, follow_redirects=False)
+        if response.next_request is None:
+            return response
+        raise httpx.TooManyRedirects("too many redirects", request=response.next_request)
+
+    async def _is_allowed(self, url: str) -> bool:
+        """Check robots.txt; the config can only switch that off for our own local servers."""
+        if not self._config.fetch.respect_robots and domain_key(url) in LOCAL_HOSTS:
+            return True
+        return await self._robots.can_fetch(url)
 
     def _result_without_response(
         self, url: str, outcome: FetchOutcome, attempts: int, started: float

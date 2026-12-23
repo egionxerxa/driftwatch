@@ -62,12 +62,12 @@ class RobotsPolicy:
         return self._rules_from_response(location, response)
 
     def _rules_from_response(self, location: str, response: httpx.Response) -> RobotsRules:
-        """Apply the status rules: 200 parse, 401/403 deny, other 4xx allow, else deny."""
+        """Apply the status rules: 200 parse, 401/403/429 deny, other 4xx allow, else deny."""
         status = response.status_code
         if status == 200:
             text = response.content.decode("utf-8", errors="replace")
             return parse_robots(text, self._user_agent)
-        if status in (401, 403):
+        if status in (401, 403, 429):
             return self._disallow_all(location, f"status {status}")
         if 400 <= status < 500:
             logger.info(kv("robots_missing", url=location, status=status, policy="allow_all"))

@@ -16,6 +16,7 @@ What works today:
 - Content-addressed raw storage on local disk, plus an `index.jsonl` per source.
 - Config-driven extraction with CSS selectors: an item selector, typed fields (`string`, `int`, `decimal`, `url`, `date`), a record key, and rules (`required`, `pattern`, `min`, `max`).
 - JSON pages and APIs, read with simple paths such as `$.jobs[*]` and checked by the same rules.
+- Links followed from a list to its detail pages: one level, same host only, with a hard page limit.
 - Fixed words turned into values (`star-rating Three` into `3`) and numbers in English or European format (`1,234.56` or `1.234,56`).
 - Strict validation. An item with a missing, ambiguous or unreadable field goes to quarantine with every reason, never into the records.
 - Drift detection: a page where the item selector matches nothing, or a required field is missing on most items, fails the run.
@@ -39,6 +40,7 @@ uv sync
 docker compose up -d
 uv run driftwatch sources
 uv run driftwatch run books_toscrape
+uv run driftwatch run hackernews_jobs
 ```
 
 Example output:
@@ -71,12 +73,12 @@ export DRIFTWATCH_MONGO_URI=mongodb://localhost:27018
 | `driftwatch report <source>` | Show the last run's report (`--last N` for more) |
 | `driftwatch changes <source>` | Show the latest record changes (`--limit N`, default 20) |
 
-Options: `--limit N` fetches only the first N URLs (`fetch`, `run`). `--accept-changes` saves a run that would be held back (`extract`, `run`). `--sources-dir PATH` reads configs from another folder.
+Options: `--limit N` fetches only the first N URLs, lists included (`fetch`, `run`). `--accept-changes` saves a run that would be held back (`extract`, `run`). `--sources-dir PATH` reads configs from another folder.
 
 Exit codes:
 
 - `0`: every URL ended as ok, not modified or not found, and extraction had no failed pages, no drift, nothing held back and quarantine within the limit.
-- `1`: anything was blocked, errored, skipped or disallowed by robots.txt, or extraction found drift, unreadable pages, too much quarantine or suspiciously many changes.
+- `1`: anything was blocked, a list had no readable links, errored, skipped or disallowed by robots.txt, or extraction found drift, unreadable pages, too much quarantine or suspiciously many changes.
 - `2`: the config or setup is invalid, including a MongoDB that can't be reached.
 
 ### Settings
@@ -153,6 +155,16 @@ extract:
       date_format: unix       # seconds since 1970
 ```
 
+To go from a list to its detail pages, add a `follow` block. `urls` are then the lists, and `extract` reads the pages they link to:
+
+```yaml
+follow:
+  selector: a.document        # for HTML lists; the link is read from href
+  max_pages: 10               # required: at most this many pages per run
+```
+
+JSON lists use `path`, and `url` builds the address if the list only has IDs. See `sources/hackernews_jobs.yaml`. If a list only shows the newest items, set `track_gone: false` under `extract`, so older ones aren't marked as gone.
+
 Unknown and repeated fields are rejected, so a typo can't be silently ignored. Selectors, paths, patterns and date formats are checked when the config loads. See [Extraction and validation](docs/concepts/extraction-and-validation.md) for exactly what each rule accepts.
 
 ## Roadmap
@@ -188,6 +200,7 @@ driftwatch/
     html.py         items and raw field values from HTML
     json_page.py    items and raw field values from JSON
     json_path.py    the paths used for JSON
+    links.py        FollowConfig, links from a list to its pages
     validate.py     type conversion, rules, quarantine reasons, drift
     runner.py       one extract run: latest raw pages -> records + quarantine
     summary.py      ExtractSummary

@@ -191,6 +191,7 @@ class ExtractConfig(BaseModel):
     max_quarantine_ratio: float = Field(default=0.1, ge=0, le=1)
     max_changed_ratio: float = Field(default=0.5, ge=0, le=1)
     max_gone_ratio: float = Field(default=0.5, ge=0, le=1)
+    track_gone: bool = True
 
     @field_validator("item_selector")
     @classmethod

@@ -4,6 +4,9 @@
 
 ### Added
 
+- `follow` goes from a list to the pages it links to: one level deep, same host only, with a required `max_pages`.
+- `hackernews_jobs` source, using the official API.
+- `track_gone: false` for lists that only show the newest items.
 - JSON extraction with `item_path` and `path`, using the same types, rules, quarantine and drift checks as HTML.
 - `date_format: unix` for dates given in seconds since 1970.
 - `map` turns fixed words into values, such as `star-rating Three` into `3`. Text that isn't listed is quarantined as `unmapped`.
@@ -16,6 +19,8 @@
 
 ### Fixed
 
+- Redirect targets are checked against robots.txt and rate limited. Before, only the first URL was.
+- A robots.txt request answered with `429` now disallows the site for the run instead of allowing everything.
 - `0,123` is now rejected. Before, it was read as `123`.
 - robots.txt rules with `*` and `$` are now understood, and the longest matching rule wins. Before, such rules were ignored, so some forbidden pages could be fetched and some allowed ones were refused.
 - A robots.txt request answered with a 2xx status other than `200` now disallows the site instead of allowing everything.

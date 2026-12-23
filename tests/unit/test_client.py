@@ -316,3 +316,57 @@ NOW = datetime(2026, 12, 19, 12, 0, 0, tzinfo=UTC)
 )
 def test_parse_retry_after(value: str | None, expected: float | None) -> None:
     assert parse_retry_after(value, NOW) == expected
+
+
+def redirect(target: str) -> httpx.Response:
+    return httpx.Response(302, headers={"Location": target})
+
+
+async def test_redirect_target_is_checked_against_robots() -> None:
+    site = FakeSite(
+        {
+            "https://a.example/robots.txt": [httpx.Response(200, text="User-agent: *\nAllow: /")],
+            "https://a.example/page": [redirect("https://b.example/private")],
+            "https://b.example/robots.txt": [
+                httpx.Response(200, text="User-agent: *\nDisallow: /private")
+            ],
+            "https://b.example/private": [ok()],
+        }
+    )
+    config = make_config("https://a.example/page", robots=True)
+    result = await make_fetcher(site, config, FakeClock()).fetch("https://a.example/page")
+    assert result.outcome is FetchOutcome.DISALLOWED_BY_ROBOTS
+    assert "https://b.example/private" not in site.requested_urls()
+
+
+async def test_robots_off_for_localhost_does_not_cover_a_remote_redirect() -> None:
+    site = FakeSite(
+        {
+            f"{LOCAL}/page": [redirect("https://b.example/private")],
+            "https://b.example/robots.txt": [
+                httpx.Response(200, text="User-agent: *\nDisallow: /")
+            ],
+        }
+    )
+    result = await make_fetcher(site, make_config(f"{LOCAL}/page"), FakeClock()).fetch(
+        f"{LOCAL}/page"
+    )
+    assert result.outcome is FetchOutcome.DISALLOWED_BY_ROBOTS
+    assert "https://b.example/private" not in site.requested_urls()
+
+
+async def test_every_redirect_waits_for_the_rate_limit() -> None:
+    site = FakeSite({f"{LOCAL}/a": [redirect("/b")], f"{LOCAL}/b": [ok()]})
+    clock = FakeClock()
+    fetcher = make_fetcher(site, make_config(f"{LOCAL}/a", interval=2.0), clock)
+    result = await fetcher.fetch(f"{LOCAL}/a")
+    assert (result.outcome, result.final_url) == (FetchOutcome.OK, f"{LOCAL}/b")
+    assert clock.sleeps == [2.0]
+
+
+async def test_redirect_loop_ends_as_a_network_error() -> None:
+    site = FakeSite({f"{LOCAL}/a": [redirect("/a")]})
+    config = make_config(f"{LOCAL}/a", retries=0)
+    result = await make_fetcher(site, config, FakeClock()).fetch(f"{LOCAL}/a")
+    assert result.outcome is FetchOutcome.NETWORK_ERROR
+    assert len(site.requests) == 11

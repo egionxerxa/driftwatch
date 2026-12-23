@@ -16,6 +16,9 @@ class FetchSummary:
     counts: Counter[FetchOutcome] = field(default_factory=Counter)
     stored_new: int = 0
     duplicates: int = 0
+    links_over_limit: int = 0
+    links_offsite: int = 0
+    link_problems: list[tuple[str, str]] = field(default_factory=list)
 
     @property
     def total(self) -> int:
@@ -23,5 +26,6 @@ class FetchSummary:
 
     @property
     def succeeded(self) -> bool:
-        """True only if every URL ended in ok, not_modified or not_found."""
-        return all(outcome in SUCCESS_OUTCOMES for outcome in self.counts)
+        """Every URL ended in ok, not_modified or not_found, and all links could be read."""
+        fetched = all(outcome in SUCCESS_OUTCOMES for outcome in self.counts)
+        return fetched and not self.link_problems

@@ -18,13 +18,13 @@ def next_version(record: Record, stored: StoredRecord | None) -> RecordVersion:
 
 
 def find_absent(
-    current: Mapping[Identity, StoredRecord], seen: Set[Identity], urls: Set[str]
+    current: Mapping[Identity, StoredRecord], seen: Set[Identity], urls: Set[str] | None
 ) -> list[StoredRecord]:
-    """Live records not seen in this run, ignoring those from pages no longer configured."""
+    """Live records not seen in this run, only from the given pages unless urls is None."""
     return [
         stored
         for identity, stored in current.items()
-        if not stored.gone and identity not in seen and stored.record.url in urls
+        if not stored.gone and identity not in seen and (urls is None or stored.record.url in urls)
     ]
 
 

@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 
 from driftwatch.config import SourceConfig
+from driftwatch.extract.links import collect_links
 from driftwatch.fetch.client import HttpFetcher, build_client
 from driftwatch.fetch.ratelimit import Clock, Sleep
 from driftwatch.fetch.summary import FetchSummary
@@ -30,6 +31,7 @@ class _Run:
         self.latest = self.index.latest()
         self.state = state
         self.summary = FetchSummary(config.name)
+        self.current: dict[str, RawDocument] = {}
 
     def validators_for(self, url: str) -> Validators | None:
         """Previous validators, but only if we still have the raw copy they describe."""
@@ -60,7 +62,28 @@ class _Run:
                 "fetched_at": result.fetched_at,
                 "run_id": self.run_id,
             }
-            self.index.append(document.model_copy(update=update))
+            self.add_to_index(document.model_copy(update=update))
+
+    def add_to_index(self, document: RawDocument) -> None:
+        """Index a copy that this run downloaded or confirmed."""
+        self.index.append(document)
+        self.current[document.url] = document
+
+    def links_from(self, list_urls: list[str]) -> list[str]:
+        """The pages to follow, using only lists this run has a current copy of."""
+        if self.config.follow is None:
+            return []
+        lists = []
+        for url in list_urls:
+            if url in self.current:
+                lists.append(self.current[url])
+            else:
+                self.summary.link_problems.append((url, "the list could not be fetched"))
+        links = collect_links(lists, self.store, self.config.follow)
+        self.summary.link_problems.extend(links.problems)
+        self.summary.links_over_limit = links.over_limit
+        self.summary.links_offsite = links.offsite
+        return links.urls
 
     def save_body(self, result: FetchResult, body: bytes) -> None:
         """Store and index a downloaded page and remember its validators."""
@@ -74,7 +97,7 @@ class _Run:
             final_url=result.final_url,
             run_id=self.run_id,
         )
-        self.index.append(document)
+        self.add_to_index(document)
         self.state.set(
             result.url,
             Validators(
@@ -101,7 +124,10 @@ async def run_fetch(
     sleep: Sleep = asyncio.sleep,
     rng: random.Random | None = None,
 ) -> FetchSummary:
-    """Fetch the source's URLs concurrently, store results, and save state at the end."""
+    """Fetch the source's URLs, then the pages they link to, and save state at the end.
+
+    limit caps the total number of URLs, lists included.
+    """
     state = FetchState(state_store.load_validators(config.name))
     run = _Run(config, data_dir, state, run_id or uuid.uuid4().hex)
     urls = [str(url) for url in config.urls][:limit]
@@ -112,5 +138,9 @@ async def run_fetch(
             run.record(await fetcher.fetch(url, run.validators_for(url)))
 
         await asyncio.gather(*(fetch_and_record(url) for url in urls))
+        followed = run.links_from(urls)
+        if limit is not None:
+            followed = followed[: limit - len(urls)]
+        await asyncio.gather(*(fetch_and_record(url) for url in followed))
     state_store.save_validators(config.name, run.state.changed)
     return run.summary

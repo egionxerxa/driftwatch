@@ -106,6 +106,11 @@ def format_summary(summary: FetchSummary) -> str:
         f"  stored {summary.stored_new} new raw documents "
         f"({summary.duplicates} duplicate content skipped)"
     )
+    if summary.links_over_limit:
+        lines.append(f"  {summary.links_over_limit} more links not followed (follow.max_pages)")
+    if summary.links_offsite:
+        lines.append(f"  {summary.links_offsite} links to other sites not followed")
+    lines.extend(f"  links: {url}: {reason}" for url, reason in summary.link_problems)
     return "\n".join(lines)
 
 

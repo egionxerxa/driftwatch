@@ -25,6 +25,10 @@ Not finding a record proves nothing on its own: the page may have been blocked, 
 - every page was readable, without drift, and
 - every quarantined item could still be identified by its key.
 
+Sources that follow links need the same proof for the list and every page it links to. If the list has more links than `follow.max_pages`, nothing can be proven.
+
+Some lists only show the newest items, so leaving the list doesn't mean the item was removed. For those, set `track_gone: false` in the `extract:` block. Records then stay as they were last seen, and nothing is marked `gone`.
+
 A quarantined item with a readable key counts as seen. If the absence isn't proven, the summary says how many records weren't found and why they weren't marked. A `404` page has no copy from the current run, so its records aren't marked either.
 
 A gone record is never deleted. It keeps its last values and gets a `gone_at` time. Records from a URL that was removed from the config are left alone, because we stopped looking.

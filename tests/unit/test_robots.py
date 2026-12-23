@@ -83,7 +83,7 @@ async def test_missing_robots_allows_everything(status: int) -> None:
     assert await setup.policy.can_fetch("https://example.com/private/page") is True
 
 
-@pytest.mark.parametrize("status", [202, 500, 503, 401, 403])
+@pytest.mark.parametrize("status", [202, 500, 503, 401, 403, 429])
 async def test_unreadable_or_forbidden_robots_disallows_everything(
     status: int, caplog: pytest.LogCaptureFixture
 ) -> None:

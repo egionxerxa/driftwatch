@@ -13,6 +13,7 @@ What the response means:
 | 200 | Parse and follow the rules |
 | 404, 410, other 4xx | No rules, everything allowed |
 | 401, 403 | Disallow everything (the site restricts bots) |
+| 429 | Disallow everything for this run (we are asked to slow down, so we stop) |
 | 5xx, network error, anything else such as 202 | Disallow everything for this run, and log why |
 
 For 5xx: if we can't read the rules, we don't know what's allowed, and the server is already struggling. Losing one run is cheap; ignoring a site's rules is not.
@@ -20,6 +21,12 @@ For 5xx: if we can't read the rules, we don't know what's allowed, and the serve
 A disallowed URL gets the outcome `disallowed_by_robots` and is never requested.
 
 A `202` is not an answer: some sites send it with a bot check instead of the file. Reading that as "no rules" would allow everything.
+
+### Redirects
+
+A page can redirect to a URL that robots.txt forbids. `HttpFetcher` therefore follows redirects itself (`_get()` in `client.py`), at most 10 per request. Every target is checked against the robots.txt of its own site and waits for that site's rate limit. A forbidden target gives `disallowed_by_robots`.
+
+`respect_robots: false` only ever covers localhost. If a local page redirects to another site, that site's robots.txt still counts.
 
 ### Matching rules
 
@@ -31,6 +38,19 @@ A `202` is not an answer: some sites send it with a bot check instead of the fil
 - Paths are brought to one spelling first, so `/café` and `/caf%C3%A9` match the same rule.
 
 Python's `urllib.robotparser` isn't used, because the version in Python 3.12 reads `*` in a path as a plain character. That fails in both directions: it refused the Hacker News API (`Allow: /*.json$`, `Disallow: /`) and allowed pages that `Disallow: /*/media/oembed` forbids.
+
+## Following links
+
+A source with a `follow` block fetches its `urls` first, treats them as lists, and then fetches the pages they link to (`collect_links()` in `driftwatch/extract/links.py`):
+
+- **One level deep.** Links on the followed pages are never followed, so a crawl can't spread.
+- **A hard limit.** `max_pages` has no default: every source has to say how many pages it may fetch. Links beyond it are counted in the summary.
+- **Same host only.** Links to other hosts are counted and skipped. The rule is about links: a page that redirects to another host is still fetched if robots.txt there allows it.
+- **No silent stop.** A list that can't be fetched or read, or has no usable links, fails the run. An empty crawl would otherwise look like a success.
+
+IDs that go into a URL template are percent-encoded, so an ID like `../admin` can't lead to another path.
+
+`extract` works the links out again from the stored list instead of saving them separately. It needs no network, and it always uses the pages that belong to the newest list.
 
 ## User-Agent
 

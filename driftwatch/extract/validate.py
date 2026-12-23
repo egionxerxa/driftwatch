@@ -107,20 +107,20 @@ def validate_page(page: ParsedPage, spec: ExtractConfig) -> PageCheck:
             invalid.append(InvalidItem(position, raw, tuple(problems), values))
         else:
             valid.append(ValidItem(position, values))
-    return PageCheck(valid, invalid, find_drift(page, spec))
+    return PageCheck(valid, invalid, find_drift(page.items, spec))
 
 
-def find_drift(page: ParsedPage, spec: ExtractConfig) -> list[str]:
-    """Page-level signs that the site's layout no longer matches the config."""
-    if not page.items:
+def find_drift(items: list[RawItem], spec: ExtractConfig) -> list[str]:
+    """Signs that the site's layout no longer matches the config."""
+    if not items:
         option = "item_path" if spec.is_json else "item_selector"
         return [f"{option} {spec.item_locator!r} matched nothing"]
     drift = []
-    total = len(page.items)
+    total = len(items)
     for name, field in spec.fields.items():
         if not field.required:
             continue
-        missing = sum(1 for item in page.items if not item[name])
+        missing = sum(1 for item in items if not item[name])
         if missing / total > MISSING_DRIFT_RATIO:
             drift.append(f"required field {name!r} missing on {missing} of {total} items")
     return drift
