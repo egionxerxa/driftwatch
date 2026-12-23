@@ -10,16 +10,27 @@ What the response means:
 
 | robots.txt response | Policy |
 |---|---|
-| 2xx | Parse and follow the rules |
+| 200 | Parse and follow the rules |
 | 404, 410, other 4xx | No rules, everything allowed |
 | 401, 403 | Disallow everything (the site restricts bots) |
-| 5xx, network error | Disallow everything for this run, and log why |
+| 5xx, network error, anything else such as 202 | Disallow everything for this run, and log why |
 
 For 5xx: if we can't read the rules, we don't know what's allowed, and the server is already struggling. Losing one run is cheap; ignoring a site's rules is not.
 
 A disallowed URL gets the outcome `disallowed_by_robots` and is never requested.
 
-Parsing uses `urllib.robotparser`, but we download the file with httpx (`_download`), because the stdlib downloader is synchronous and would skip our rate limiter. Known limits of the stdlib parser: `Crawl-delay` must be a whole number, and wildcards (`Disallow: /*.pdf$`) aren't supported.
+A `202` is not an answer: some sites send it with a bot check instead of the file. Reading that as "no rules" would allow everything.
+
+### Matching rules
+
+`driftwatch/fetch/robots_rules.py` follows RFC 9309, the robots.txt standard:
+
+- The groups that name our bot apply. Only if there are none, the `*` groups do.
+- `*` matches any text and a final `$` marks the end of the URL.
+- The longest matching pattern decides, whatever the order of the lines. If an `Allow` and a `Disallow` are equally long, `Allow` wins.
+- Paths are brought to one spelling first, so `/café` and `/caf%C3%A9` match the same rule.
+
+Python's `urllib.robotparser` isn't used, because the version in Python 3.12 reads `*` in a path as a plain character. That fails in both directions: it refused the Hacker News API (`Allow: /*.json$`, `Disallow: /`) and allowed pages that `Disallow: /*/media/oembed` forbids.
 
 ## User-Agent
 

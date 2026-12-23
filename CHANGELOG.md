@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- robots.txt rules with `*` and `$` are now understood, and the longest matching rule wins. Before, such rules were ignored, so some forbidden pages could be fetched and some allowed ones were refused.
+- A robots.txt request answered with a 2xx status other than `200` now disallows the site instead of allowing everything.
+- `Crawl-delay` accepts fractions such as `0.5`.
+
 ## [0.3.0] - 2026-12-22 - Sprint 3: versions, change tracking and run reports
 
 ### Added

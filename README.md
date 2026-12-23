@@ -9,7 +9,7 @@ A correctness-first web crawling and extraction engine. You describe a website i
 What works today:
 
 - Source configs in YAML, validated at startup. A bad field fails with a message that names it.
-- Polite fetching: robots.txt (including Crawl-delay), a fixed User-Agent, a minimum interval between requests to the same domain, and a global concurrency limit.
+- Polite fetching: robots.txt (including wildcards and Crawl-delay), a fixed User-Agent, a minimum interval between requests to the same domain, and a global concurrency limit.
 - Retries only for temporary failures (429, 5xx, network errors, timeouts), with exponential backoff, full jitter and support for `Retry-After`.
 - Detection of block and CAPTCHA pages, even when they come back as `200 OK`. After 3 blocks from one domain, the rest of that domain is skipped.
 - Conditional requests (`If-None-Match` / `If-Modified-Since`), so unchanged pages come back as `304` and aren't downloaded again.
@@ -150,6 +150,7 @@ driftwatch/
   log.py            key=value logging
   fetch/
     robots.py       robots.txt download, cache and Crawl-delay
+    robots_rules.py robots.txt parsing and URL matching
     ratelimit.py    per-domain minimum interval
     classify.py     HTTP response -> FetchOutcome
     client.py       HttpFetcher: retries, backoff, conditional requests
