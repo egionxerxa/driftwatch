@@ -117,6 +117,8 @@ class Settings(BaseModel):
     log_level: str = "INFO"
     mongo_uri: str = Field(default="mongodb://localhost:27017", min_length=1)
     mongo_db: str = Field(default="driftwatch", pattern=r"^[A-Za-z0-9_-]+$")
+    ollama_url: str = Field(default="http://localhost:11434", min_length=1)
+    ollama_model: str = Field(default="qwen3:1.7b", min_length=1)
 
     @field_validator("log_level")
     @classmethod

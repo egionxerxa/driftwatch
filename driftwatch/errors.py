@@ -19,3 +19,7 @@ class StorageError(DriftwatchError):
 
 class ExtractionError(DriftwatchError):
     """A raw page could not be decoded or parsed."""
+
+
+class ModelError(DriftwatchError):
+    """The local model can't be used at all, so asking it again won't help."""
