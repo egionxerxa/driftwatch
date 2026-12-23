@@ -1,6 +1,6 @@
 name: edpb_documents
 description: Newest documents of the European Data Protection Board, with the text of their PDFs
-user_agent: "DriftwatchBot/0.4 (+https://github.com/egionxerxa/driftwatch)"
+user_agent: "DriftwatchBot/0.5 (+https://github.com/egionxerxa/driftwatch)"
 urls:
   - https://www.edpb.europa.eu/documents_en
 fetch:
@@ -48,11 +48,19 @@ facts:
     evidence: Adopted on {value}
     rule: 'Adopted on (\d{1,2} [A-Z][a-z]+ \d{4})'
   authority:
-    question: Which national supervisory authority asked for this document or wrote the draft decision it is about?
+    question: >-
+      Which country's supervisory authority asked for this document or wrote the draft decision it is about?
+      The European Data Protection Board (EDPB) is not a national authority.
+      Many documents name none; then the answer is null.
     required: false
+    pattern: '.*(?:[Ss]upervisory [Aa]uthority.*|[A-Z]{2} SA)'
     last_page: 2
     rule: '(?:the|competent) ([A-Z][a-z]+ Supervisory Authority|supervisory authority of [A-Z][a-z]+|[A-Z]{2} SA)'
   organisation:
-    question: Which company or group is this document about?
+    question: >-
+      Which private company or corporate group is this document about?
+      An authority such as the EDPB is not a company, and the title of the document is not a company.
+      Most documents name none; then the answer is null.
     required: false
+    pattern: '(?!(?:.* )?(?:[A-Z]{2} SA|EDPB|Board|Authority)$).+'
     rule: 'Rules of the ([A-Z].*? Group)'

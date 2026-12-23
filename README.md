@@ -4,7 +4,7 @@ A correctness-first web crawling and extraction engine. You describe a website i
 
 **Core rule: silently wrong data is worse than a crash.** When something looks off (a block page, a robots.txt we can't read, a broken config, a price it can't read with certainty), Driftwatch stops, quarantines or reports it. It never quietly carries on.
 
-## Status: Sprint 4 – real sources, JSON and PDFs
+## Status: Sprint 5 – facts from PDFs, each one proven
 
 What works today:
 
@@ -19,6 +19,8 @@ What works today:
 - Links followed from a list to its detail pages: one level, same host only, with a hard page limit.
 - PDFs linked from a record: downloaded, read page by page and stored. Scanned, encrypted, damaged and garbled ones are reported with a reason.
 - Fixed words turned into values (`star-rating Three` into `3`) and numbers in English or European format (`1,234.56` or `1.234,56`).
+- Facts from PDF text, such as who asked for a document. Each one needs a quote that is really on the page, or it's rejected. Fixed rules find them; a free model on your own computer can be asked about the rest.
+- Accuracy measured on 20 hand-checked documents.
 - Strict validation. An item with a missing, ambiguous or unreadable field goes to quarantine with every reason, never into the records.
 - Drift detection: a page where the item selector matches nothing, or a required field is missing on most items, fails the run.
 - Records, quarantine and fetch state in MongoDB, written as idempotent upserts.
@@ -26,9 +28,9 @@ What works today:
 - Vanished records are marked as gone, but only when a complete fetch run proves it.
 - Runs where suspiciously many records changed or vanished are held back until you accept them.
 - A saved report for every run.
-- A CLI with `driftwatch sources`, `fetch`, `extract`, `run`, `report` and `changes`.
+- A CLI with `driftwatch sources`, `fetch`, `extract`, `run`, `facts`, `evaluate`, `report` and `changes`.
 
-What doesn't exist yet: OCR for scanned PDFs, LLM extraction and everything else in the roadmap below.
+What doesn't exist yet: OCR for scanned PDFs and everything else in the roadmap below.
 
 ## Quick start
 
@@ -43,6 +45,7 @@ uv run driftwatch sources
 uv run driftwatch run books_toscrape
 uv run driftwatch run hackernews_jobs
 uv run driftwatch run edpb_documents
+uv run driftwatch facts edpb_documents
 ```
 
 Example output:
@@ -72,16 +75,18 @@ export DRIFTWATCH_MONGO_URI=mongodb://localhost:27018
 | `driftwatch fetch <source>` | Fetch the URLs and store raw pages |
 | `driftwatch extract <source>` | Extract records from the latest raw copy of each URL |
 | `driftwatch run <source>` | `fetch`, then `extract` |
+| `driftwatch facts <source>` | Read the facts of every stored PDF text that wasn't read yet |
+| `driftwatch evaluate <source>` | Score the facts on hand-checked documents (`--group tune` or `test`) |
 | `driftwatch report <source>` | Show the last run's report (`--last N` for more) |
 | `driftwatch changes <source>` | Show the latest record changes (`--limit N`, default 20) |
 
-Options: `--limit N` fetches only the first N URLs, lists and PDFs included (`fetch`, `run`). `--accept-changes` saves a run that would be held back (`extract`, `run`). `--sources-dir PATH` reads configs from another folder.
+Options: `--limit N` fetches only the first N URLs, lists and PDFs included (`fetch`, `run`). `--accept-changes` saves a run that would be held back (`extract`, `run`). `--use-model` asks a local model what the rules can't find (`facts`, `evaluate`). `--sources-dir PATH` reads configs from another folder.
 
 Exit codes:
 
 - `0`: every URL ended as ok, not modified or not found, and extraction had no failed pages, no drift, nothing held back and quarantine within the limit.
-- `1`: anything was blocked, a list had no readable links, errored, skipped or disallowed by robots.txt, or extraction found drift, unreadable pages, too much quarantine, too many unreadable PDFs or suspiciously many changes.
-- `2`: the config or setup is invalid, including a MongoDB that can't be reached.
+- `1`: anything was blocked, a list had no readable links, errored, skipped or disallowed by robots.txt, or extraction found drift, unreadable pages, too much quarantine, too many unreadable PDFs or suspiciously many changes. For `facts`: one fact was rejected in most documents. For `evaluate`: a document couldn't be scored.
+- `2`: the config or setup is invalid, including a MongoDB or Ollama that can't be reached.
 
 ### Settings
 
@@ -93,6 +98,8 @@ Driftwatch reads environment variables (see `.env.example`):
 | `DRIFTWATCH_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 | `DRIFTWATCH_MONGO_URI` | `mongodb://localhost:27017` | MongoDB connection string |
 | `DRIFTWATCH_MONGO_DB` | `driftwatch` | Database name |
+| `DRIFTWATCH_OLLAMA_URL` | `http://localhost:11434` | Local Ollama, only used with `--use-model` |
+| `DRIFTWATCH_OLLAMA_MODEL` | `qwen3:1.7b` | An installed local model; cloud models are refused |
 
 A `.env` file is not loaded automatically. Use `uv run --env-file .env driftwatch ...` if you want one.
 
@@ -179,6 +186,22 @@ extract:
 
 The record gets a `pdf_sha256` value, and the text is stored in the `pdf_texts` collection under that hash. See [PDF text](docs/concepts/pdf-text.md) and `sources/edpb_documents.yaml`.
 
+`facts` lists what to read from the text of those PDFs:
+
+```yaml
+facts:
+  adopted:
+    question: On which date was this document itself adopted?   # for the model
+    rule: 'Adopted on (\d{1,2} [A-Z][a-z]+ \d{4})'   # finds it without a model; the group is the value
+    evidence: Adopted on {value}   # text the quote must contain
+    type: date                # string or date
+    date_format: "%d %B %Y"
+    last_page: 1              # only look at the first page
+    required: true
+```
+
+See [Fact checking](docs/concepts/fact-checking.md).
+
 Unknown and repeated fields are rejected, so a typo can't be silently ignored. Selectors, paths, patterns and date formats are checked when the config loads. See [Extraction and validation](docs/concepts/extraction-and-validation.md) for exactly what each rule accepts.
 
 ## Roadmap
@@ -187,8 +210,8 @@ Unknown and repeated fields are rejected, so a typo can't be silently ignored. S
 - [x] **Sprint 2:** HTML parsing, config-driven extraction, validation and quarantine, MongoDB storage, first end-to-end run
 - [x] **Sprint 3:** versioning, change detection, deduplication, run reports with health checks
 - [x] **Sprint 4:** JSON extraction, following links, PDF text, real sources (Hacker News jobs via API, EDPB documents)
-- [ ] **Sprint 5:** LLM-assisted extraction with grounding checks, accuracy evaluation
-- [ ] **Sprint 6:** Docker, GCP Cloud Run jobs, cloud blob storage, deploy pipeline
+- [x] **Sprint 5:** facts from PDF text with proof checks, an optional local model, accuracy evaluation
+- [ ] **Sprint 6:** Docker image and scheduled runs, using free tools only
 
 ## Project layout
 
@@ -221,6 +244,17 @@ driftwatch/
     validate.py     type conversion, rules, quarantine reasons, drift
     runner.py       one extract run: latest raw pages -> records + quarantine
     summary.py      ExtractSummary
+  facts/
+    spec.py         FactSpec: question, rule and what counts as proof
+    grounding.py    is the quote on the page, and the value in the quote?
+    rules.py        answers from fixed rules
+    ollama.py       answers from a local model; refuses cloud models
+    reading.py      rules first, then the model for the gaps
+    runner.py       one facts run over the stored PDF texts
+    answers.py      the hand-checked answers
+    scoring.py      right, wrong, missed or rejected
+    evaluate.py     scores one group of hand-checked documents
+    summary.py      FactsSummary
   track/
     diff.py         old values vs new values -> kind of change
     versions.py     version numbers, vanished records
@@ -232,6 +266,7 @@ driftwatch/
     documents.py    objects <-> MongoDB documents
     mongo.py        MongoStore: every read and write
 sources/            one YAML file per website
+evals/              hand-checked answers per source
 tests/unit/         offline tests (httpx.MockTransport, fake clock, in-memory store)
 tests/integration/  MongoStore against a real MongoDB
 docs/concepts/      design notes
@@ -244,7 +279,7 @@ data/raw/{source}/{sha256[:2]}/{sha256}.{ext}   raw response bodies
 data/raw/{source}/index.jsonl                   one line per downloaded or confirmed URL
 ```
 
-MongoDB collections: `records`, `record_versions`, `quarantine`, `pdf_texts`, `fetch_state` and `runs`. See [MongoDB storage](docs/concepts/mongodb-storage.md).
+MongoDB collections: `records`, `record_versions`, `quarantine`, `pdf_texts`, `pdf_facts`, `fetch_state` and `runs`. See [MongoDB storage](docs/concepts/mongodb-storage.md).
 
 ## Design notes
 
@@ -253,6 +288,7 @@ MongoDB collections: `records`, `record_versions`, `quarantine`, `pdf_texts`, `f
 - [Raw storage](docs/concepts/raw-storage.md)
 - [Extraction and validation](docs/concepts/extraction-and-validation.md)
 - [PDF text](docs/concepts/pdf-text.md)
+- [Fact checking](docs/concepts/fact-checking.md)
 - [Change tracking](docs/concepts/change-tracking.md)
 - [MongoDB storage](docs/concepts/mongodb-storage.md)
 
@@ -265,7 +301,7 @@ uv run mypy
 uv run pytest
 ```
 
-Unit tests run offline in about two seconds. The MongoDB integration tests are skipped unless `DRIFTWATCH_TEST_MONGO_URI` is set:
+Unit tests run offline in a few seconds. The MongoDB integration tests are skipped unless `DRIFTWATCH_TEST_MONGO_URI` is set:
 
 ```bash
 docker compose up -d

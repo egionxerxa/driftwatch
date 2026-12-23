@@ -10,8 +10,9 @@ Records, quarantined items and fetch state live in one MongoDB database (`DRIFTW
 | `record_versions` | difference in a record | `source`, `key`, `version` |
 | `quarantine` | rejected item | `source`, `url`, `raw_sha256`, `position` |
 | `pdf_texts` | PDF content, with its pages or the reason it can't be read | `source`, `sha256` |
+| `pdf_facts` | PDF content, with its checked facts, their quotes and the rejected ones | `source`, `sha256` |
 | `fetch_state` | fetched URL | `source`, `url` |
-| `runs` | `fetch`, `extract` or `run` command | `run_id` |
+| `runs` | `fetch`, `extract`, `run` or `facts` command | `run_id` |
 
 A record looks like this:
 

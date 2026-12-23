@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.5.0] - 2026-12-23 - Sprint 5: facts from PDFs, each one proven
+
+### Added
+
+- `facts` in a source lists what to read from the text of its PDFs. An answer is only accepted if its quote is on the stated page and contains the value. A rejected answer is stored with the reason.
+- `driftwatch facts` reads every PDF text once and saves the result in `pdf_facts`. Documents are read again when the questions, rules or model change.
+- `rule` finds a fact with a regular expression, without a model.
+- `--use-model` asks a free model on your own computer, through Ollama, about what the rules can't find. Cloud models are refused, because they can cost money. It's off by default, because it added more wrong values than right ones.
+- `driftwatch evaluate` scores the facts on hand-checked documents. `evals/edpb_documents.yaml` has 20 of them.
+- `edpb_documents` reads the number, adoption date, authority and company of each document.
+
 ## [0.4.0] - 2026-12-23 - Sprint 4: real sources, JSON and PDFs
 
 ### Added
