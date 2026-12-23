@@ -108,6 +108,8 @@ def format_summary(summary: FetchSummary) -> str:
     )
     if summary.links_over_limit:
         lines.append(f"  {summary.links_over_limit} more links not followed (follow.max_pages)")
+    if summary.pdfs_over_limit:
+        lines.append(f"  {summary.pdfs_over_limit} more PDFs not downloaded (pdf.max_files)")
     if summary.links_offsite:
         lines.append(f"  {summary.links_offsite} links to other sites not followed")
     lines.extend(f"  links: {url}: {reason}" for url, reason in summary.link_problems)
@@ -137,6 +139,15 @@ def format_extract_summary(summary: ExtractSummary) -> str:
         lines.append(f"  merged {summary.duplicates_merged} identical duplicates")
     if summary.missing_raw:
         lines.append(f"  no raw copy yet for {summary.missing_raw} URLs")
+    if summary.pdfs_read or summary.pdfs_unreadable:
+        lines.append(f"  pdfs read {summary.pdfs_read} | unreadable {len(summary.pdfs_unreadable)}")
+    if summary.pdfs_missing:
+        lines.append(f"  no copy yet of {summary.pdfs_missing} PDFs")
+    lines.extend(f"  pdf unreadable: {url}: {reason}" for url, reason in summary.pdfs_unreadable)
+    if summary.over_pdf_limit:
+        lines.append(
+            f"  too many unreadable PDFs, the limit is {summary.max_unreadable_pdf_ratio:.1%}"
+        )
     lines.extend(f"  failed: {url}: {reason}" for url, reason in summary.failed_pages)
     lines.extend(f"  drift: {url}: {reason}" for url, reason in summary.drift)
     if summary.over_quarantine_limit:

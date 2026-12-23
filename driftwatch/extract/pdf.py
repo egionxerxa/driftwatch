@@ -9,6 +9,7 @@ from driftwatch.errors import ExtractionError
 
 HEADER_SCAN_BYTES = 1024
 MAX_PAGES = 2000
+MAX_TEXT_BYTES = 12_000_000
 MAX_UNREADABLE_RATIO = 0.01
 UNREADABLE_CATEGORIES = frozenset({"Cc", "Cn", "Co", "Cs"})
 PAINTING = frozenset(
@@ -34,6 +35,8 @@ def read_pdf(body: bytes) -> list[str]:
     text = "".join(pages)
     if not text:
         raise ExtractionError("PDF has no text")
+    if len(text.encode()) > MAX_TEXT_BYTES:
+        raise ExtractionError("PDF has too much text to store")
     ratio = unreadable_ratio(text)
     if ratio > MAX_UNREADABLE_RATIO:
         raise ExtractionError(f"PDF text is garbled: {ratio:.1%} of it is not readable characters")

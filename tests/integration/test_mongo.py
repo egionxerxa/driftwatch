@@ -17,7 +17,7 @@ from driftwatch.fetch.summary import FetchSummary
 from driftwatch.models import FetchOutcome
 from driftwatch.report import RunReport
 from driftwatch.store.mongo import MongoStore
-from driftwatch.store.records import QuarantinedRecord, Record, RecordVersion
+from driftwatch.store.records import PdfText, QuarantinedRecord, Record, RecordVersion
 from driftwatch.store.state import Validators
 from driftwatch.track.diff import Change, ChangeKind, FieldChange
 from driftwatch.track.versions import gone_versions, next_version
@@ -186,3 +186,12 @@ def test_empty_writes_are_fine(store: MongoStore) -> None:
 def test_unreachable_server_is_a_storage_error() -> None:
     with pytest.raises(StorageError, match="could not connect to MongoDB"):
         MongoStore.connect("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=200", "x")
+
+
+def test_pdf_text_is_stored_once_per_content(store: MongoStore) -> None:
+    broken = PdfText("demo", SHA, "https://shop.example/a.pdf", [], "PDF is encrypted", T1)
+    fixed = PdfText("demo", SHA, "https://shop.example/a.pdf", ["one", ""], None, T2)
+    store.save_pdf_texts([broken])
+    store.save_pdf_texts([fixed])
+    [doc] = store.collection("pdf_texts").find()
+    assert (doc["pages"], doc["error"], doc["extracted_at"]) == (["one", ""], None, T2)

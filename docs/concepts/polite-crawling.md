@@ -48,6 +48,8 @@ A source with a `follow` block fetches its `urls` first, treats them as lists, a
 - **Same host only.** Links to other hosts are counted and skipped. The rule is about links: a page that redirects to another host is still fetched if robots.txt there allows it.
 - **No silent stop.** A list that can't be fetched or read, or has no usable links, fails the run. An empty crawl would otherwise look like a success.
 
+PDFs follow the same rules: only from valid records, only from the page's own host, and at most `pdf.max_files` per run. `--limit` caps lists, pages and PDFs together.
+
 IDs that go into a URL template are percent-encoded, so an ID like `../admin` can't lead to another path.
 
 `extract` works the links out again from the stored list instead of saving them separately. It needs no network, and it always uses the pages that belong to the newest list.

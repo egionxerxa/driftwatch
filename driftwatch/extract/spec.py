@@ -24,6 +24,7 @@ from driftwatch.extract.json_path import parse_field_path, parse_item_path
 
 FIELD_NAME = r"^[a-z][a-z0-9_]*$"
 UNIX = "unix"
+PDF_HASH_FIELD = "pdf_sha256"
 NUMERIC_TYPES = frozenset({"int", "decimal"})
 
 _EMPTY_TREE = LexborHTMLParser("<html></html>")
@@ -176,6 +177,16 @@ class FieldSpec(BaseModel):
         return [name for name in options if getattr(self, name) is not None]
 
 
+class PdfConfig(BaseModel):
+    """Which field links to a PDF whose text is wanted, and how many to download per run."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    field: str
+    max_files: int = Field(ge=1, le=1000)
+    max_unreadable_ratio: float = Field(default=0.5, ge=0, le=1)
+
+
 class ExtractConfig(BaseModel):
     """Find the items, then read every field relative to each item.
 
@@ -192,6 +203,7 @@ class ExtractConfig(BaseModel):
     max_changed_ratio: float = Field(default=0.5, ge=0, le=1)
     max_gone_ratio: float = Field(default=0.5, ge=0, le=1)
     track_gone: bool = True
+    pdf: PdfConfig | None = None
 
     @field_validator("item_selector")
     @classmethod
@@ -226,6 +238,17 @@ class ExtractConfig(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _pdf_field_is_a_link(self) -> Self:
+        """The PDF's hash is stored next to the fields, so its name must be free."""
+        if self.pdf is not None:
+            spec = self.fields.get(self.pdf.field)
+            if spec is None or spec.type is not FieldType.URL:
+                raise ValueError(f"pdf.field {self.pdf.field!r} must be a field of type url")
+            if PDF_HASH_FIELD in self.fields:
+                raise ValueError(f"{PDF_HASH_FIELD!r} is filled in from the PDF, rename the field")
+        return self
+
+    @model_validator(mode="after")
     def _key_fields_exist_and_are_required(self) -> Self:
         """A record without its full key can't be stored or compared across runs."""
         for name in self.key:
@@ -255,4 +278,6 @@ class ExtractConfig(BaseModel):
             include={"item_selector", "item_path", "key", "fields"},
             exclude_defaults=True,
         )
+        if self.pdf is not None:
+            settings["pdf"] = self.pdf.field
         return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()

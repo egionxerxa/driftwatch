@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 
 from driftwatch.config import SourceConfig
+from driftwatch.extract.attachments import collect_pdf_links
 from driftwatch.extract.links import collect_links
 from driftwatch.fetch.client import HttpFetcher, build_client
 from driftwatch.fetch.ratelimit import Clock, Sleep
@@ -85,6 +86,18 @@ class _Run:
         self.summary.links_offsite = links.offsite
         return links.urls
 
+    def pdfs_from(self, page_urls: list[str]) -> list[str]:
+        """The PDFs linked from the items on pages this run has a current copy of."""
+        spec = self.config.extract
+        if spec is None or spec.pdf is None:
+            return []
+        pages = [self.current[url] for url in page_urls if url in self.current]
+        links = collect_pdf_links(pages, self.store, spec, spec.pdf)
+        self.summary.link_problems.extend(links.problems)
+        self.summary.pdfs_over_limit = links.over_limit
+        self.summary.links_offsite += links.offsite
+        return [url for url in links.urls if url not in self.current]
+
     def save_body(self, result: FetchResult, body: bytes) -> None:
         """Store and index a downloaded page and remember its validators."""
         document, is_new = save_raw(
@@ -124,9 +137,9 @@ async def run_fetch(
     sleep: Sleep = asyncio.sleep,
     rng: random.Random | None = None,
 ) -> FetchSummary:
-    """Fetch the source's URLs, then the pages they link to, and save state at the end.
+    """Fetch the source's URLs, the pages they link to, then their PDFs, and save state.
 
-    limit caps the total number of URLs, lists included.
+    limit caps the total number of URLs, lists and PDFs included.
     """
     state = FetchState(state_store.load_validators(config.name))
     run = _Run(config, data_dir, state, run_id or uuid.uuid4().hex)
@@ -137,10 +150,13 @@ async def run_fetch(
         async def fetch_and_record(url: str) -> None:
             run.record(await fetcher.fetch(url, run.validators_for(url)))
 
-        await asyncio.gather(*(fetch_and_record(url) for url in urls))
-        followed = run.links_from(urls)
-        if limit is not None:
-            followed = followed[: limit - len(urls)]
-        await asyncio.gather(*(fetch_and_record(url) for url in followed))
+        async def fetch_all(wanted: list[str]) -> list[str]:
+            allowed = wanted if limit is None else wanted[: limit - run.summary.total]
+            await asyncio.gather(*(fetch_and_record(url) for url in allowed))
+            return allowed
+
+        await fetch_all(urls)
+        pages = urls if config.follow is None else await fetch_all(run.links_from(urls))
+        await fetch_all(run.pdfs_from(pages))
     state_store.save_validators(config.name, run.state.changed)
     return run.summary

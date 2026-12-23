@@ -4,6 +4,24 @@
 
 A PDF describes where to draw letters, not what the text is. Reading it can go wrong in ways that still return *some* text, and that's the case to guard against.
 
+## From a record to its text
+
+`pdf.field` in the `extract:` block names the field that links to the PDF. `fetch` downloads the PDFs after the pages, and `extract` reads the stored copies (`driftwatch/extract/attachments.py`).
+
+The text isn't part of the record. The record gets `pdf_sha256`, and the text lives in `pdf_texts` under that hash:
+
+- **A replaced PDF is a change.** Even under the same address, new content has a new hash, so the history shows it. The old text stays available.
+- **The history stays small.** A long document would otherwise be copied into every version.
+
+| Case | What happens |
+|---|---|
+| The page links to several PDFs | The selector should only match the main one. If two match, the item is quarantined as `ambiguous` |
+| No PDF | The record is saved, with an empty `pdf_url` and `pdf_sha256` |
+| The PDF can't be read | The record is saved, `pdf_texts` has the reason instead of pages, and the summary lists it |
+| Not downloaded yet | The summary counts it. When it arrives, `pdf_sha256` changes from empty to its hash |
+
+One unreadable PDF doesn't fail the run, because it would then fail every day until the document leaves the list. If more than `max_unreadable_ratio` can't be read, something bigger is broken and the run fails.
+
 ## What is refused
 
 | Check | Why |
@@ -15,6 +33,7 @@ A PDF describes where to draw letters, not what the text is. Reading it can go w
 | No text at all | Nothing to extract |
 | More than 1% unreadable characters | The fonts don't say which letters their shapes stand for |
 | More than 2000 pages | A limit on how long one file can keep us busy |
+| More than 12 MB of text | MongoDB documents can't be larger than 16 MB |
 
 Each one raises an `ExtractionError` with the reason. There is no partial result.
 
@@ -24,7 +43,7 @@ EDPB Statement 3/2026 has three pages, and page 2 is a picture. A plain text ext
 
 So a page without text is only accepted if it's really blank, meaning its content draws nothing. Looking at the list of images isn't enough, because a PDF can list images that a page never draws.
 
-One scanned page rejects the whole document. That's strict, but a document with a hole in it is worse than a clear error. Reading scans needs OCR, which Driftwatch doesn't have.
+One scanned page rejects the text of the whole document. That's strict, but a document with a hole in it is worse than a clear error. Reading scans needs OCR, which Driftwatch doesn't have.
 
 ### Damaged files
 

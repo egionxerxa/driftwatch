@@ -1,10 +1,11 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.0] - 2026-12-23 - Sprint 4: real sources, JSON and PDFs
 
 ### Added
 
-- `read_pdf()` reads PDF text page by page. Scanned, encrypted, damaged and garbled PDFs fail with a reason. No source uses it yet.
+- `edpb_documents` source: the newest documents of the European Data Protection Board, with the text of their PDFs.
+- `pdf` in the `extract:` block downloads the PDF a record links to and stores its text page by page in `pdf_texts`. Scanned, encrypted, damaged and garbled PDFs are stored with the reason instead. The record keeps `pdf_sha256`, so a replaced PDF shows up as a change.
 - `follow` goes from a list to the pages it links to: one level deep, same host only, with a required `max_pages`.
 - `hackernews_jobs` source, using the official API.
 - `track_gone: false` for lists that only show the newest items.

@@ -1,0 +1,37 @@
+name: edpb_documents
+description: Newest documents of the European Data Protection Board, with the text of their PDFs
+user_agent: "DriftwatchBot/0.4 (+https://github.com/egionxerxa/driftwatch)"
+urls:
+  - https://www.edpb.europa.eu/documents_en
+fetch:
+  min_interval_seconds: 1.0
+  max_concurrency: 2
+  timeout_seconds: 40
+follow:
+  selector: .document-card__content a
+  max_pages: 10
+extract:
+  item_selector: html
+  key: [url]
+  track_gone: false
+  pdf:
+    field: pdf_url
+    max_files: 10
+  fields:
+    url:
+      selector: link[rel=canonical]
+      attr: href
+      type: url
+    title:
+      selector: h1.document-full__title
+    type:
+      selector: .document-full__document-type
+    published:
+      selector: .document-full__date time
+      type: date
+      date_format: "%d %B %Y"
+    pdf_url:
+      selector: .document-full__files > .document-full__files-item .file__title a[type="application/pdf"]
+      attr: href
+      type: url
+      required: false

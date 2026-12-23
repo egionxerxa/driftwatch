@@ -18,6 +18,7 @@ class FetchSummary:
     duplicates: int = 0
     links_over_limit: int = 0
     links_offsite: int = 0
+    pdfs_over_limit: int = 0
     link_problems: list[tuple[str, str]] = field(default_factory=list)
 
     @property

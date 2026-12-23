@@ -152,3 +152,21 @@ def test_format_extract_summary_says_when_nothing_was_saved() -> None:
         "  held back: 8 of 10 records changed",
         "  no records were saved; if the site really changed, use --accept-changes",
     ]
+
+
+def test_format_extract_summary_lists_unreadable_pdfs() -> None:
+    summary = ExtractSummary(
+        "demo",
+        0.1,
+        pdfs_read=1,
+        pdfs_missing=2,
+        pdfs_unreadable=[("https://a/x.pdf", "PDF is encrypted")],
+        max_unreadable_pdf_ratio=0.25,
+    )
+    lines = format_extract_summary(summary).splitlines()
+    assert lines[2:] == [
+        "  pdfs read 1 | unreadable 1",
+        "  no copy yet of 2 PDFs",
+        "  pdf unreadable: https://a/x.pdf: PDF is encrypted",
+        "  too many unreadable PDFs, the limit is 25.0%",
+    ]

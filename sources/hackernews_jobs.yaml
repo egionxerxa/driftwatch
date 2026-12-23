@@ -1,6 +1,6 @@
 name: hackernews_jobs
 description: Job posts from the official Hacker News API
-user_agent: "DriftwatchBot/0.3 (+https://github.com/egionxerxa/driftwatch)"
+user_agent: "DriftwatchBot/0.4 (+https://github.com/egionxerxa/driftwatch)"
 urls:
   - https://hacker-news.firebaseio.com/v0/jobstories.json
 fetch:

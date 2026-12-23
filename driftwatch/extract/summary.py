@@ -18,6 +18,10 @@ class ExtractSummary:
     changes: Counter[ChangeKind] = field(default_factory=Counter)
     duplicates_merged: int = 0
     quarantined: int = 0
+    pdfs_read: int = 0
+    pdfs_missing: int = 0
+    pdfs_unreadable: list[tuple[str, str]] = field(default_factory=list)
+    max_unreadable_pdf_ratio: float = 1.0
     unproven_absent: int = 0
     unproven_reason: str | None = None
     held: list[str] = field(default_factory=list)
@@ -39,6 +43,14 @@ class ExtractSummary:
         return self.quarantine_ratio > self.max_quarantine_ratio
 
     @property
+    def over_pdf_limit(self) -> bool:
+        """One odd PDF is normal; many unreadable ones mean something is broken."""
+        unreadable = len(self.pdfs_unreadable)
+        total = self.pdfs_read + unreadable
+        return total > 0 and unreadable / total > self.max_unreadable_pdf_ratio
+
+    @property
     def succeeded(self) -> bool:
-        """No unreadable pages, no drift, nothing held back and quarantine within the limit."""
-        return not (self.failed_pages or self.drift or self.held or self.over_quarantine_limit)
+        """No failed pages, no drift, nothing held back, quarantine and PDFs within limits."""
+        problems = self.failed_pages or self.drift or self.held
+        return not (problems or self.over_quarantine_limit or self.over_pdf_limit)

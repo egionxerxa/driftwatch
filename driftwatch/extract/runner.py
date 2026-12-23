@@ -4,17 +4,17 @@ import logging
 import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 from driftwatch.config import SourceConfig
 from driftwatch.errors import ConfigError, ExtractionError
-from driftwatch.extract.html import parse_page
-from driftwatch.extract.json_page import parse_json_page
+from driftwatch.extract.attachments import pdf_url, read_pdf_text
 from driftwatch.extract.links import collect_links
-from driftwatch.extract.page import ParsedPage, RawItem, check_content_type
-from driftwatch.extract.spec import ExtractConfig
+from driftwatch.extract.page import ParsedPage, RawItem
+from driftwatch.extract.reader import read_page
+from driftwatch.extract.spec import PDF_HASH_FIELD, ExtractConfig, PdfConfig
 from driftwatch.extract.summary import ExtractSummary
 from driftwatch.extract.validate import (
     FieldProblem,
@@ -24,13 +24,13 @@ from driftwatch.extract.validate import (
     ValidItem,
     Value,
     find_drift,
-    validate_page,
 )
 from driftwatch.log import kv
 from driftwatch.models import RawDocument
 from driftwatch.store.blobs import BlobStore, LocalBlobStore, RawIndex
 from driftwatch.store.records import (
     Identity,
+    PdfText,
     QuarantinedRecord,
     Record,
     RecordStore,
@@ -84,9 +84,14 @@ def run_extract(
     extracted_at = now or datetime.now(UTC)
     summary = ExtractSummary(config.name, spec.max_quarantine_ratio)
     blobs = LocalBlobStore(data_dir)
-    lists, documents = _find_documents(config, RawIndex(data_dir, config.name), blobs, summary)
+    latest = RawIndex(data_dir, config.name).latest()
+    lists, documents = _find_documents(config, latest, blobs, summary)
     items = _read_items(documents, blobs, config, spec, summary, extracted_at)
     unique = _resolve_duplicates(items, spec, summary, extracted_at)
+
+    if spec.pdf is not None:
+        unique, texts = _read_pdfs(unique, spec.pdf, latest, blobs, summary, extracted_at)
+        store.save_pdf_texts(texts)
 
     current = store.load_current(config.name)
     config_hash = spec.fingerprint()
@@ -166,6 +171,36 @@ def _resolve_duplicates(
     return unique
 
 
+def _read_pdfs(
+    items: list[_Found],
+    pdf: PdfConfig,
+    latest: Mapping[str, RawDocument],
+    blobs: BlobStore,
+    summary: ExtractSummary,
+    extracted_at: datetime,
+) -> tuple[list[_Found], list[PdfText]]:
+    """Add each item's PDF hash to its values, and read every PDF once."""
+    summary.max_unreadable_pdf_ratio = pdf.max_unreadable_ratio
+    texts: dict[str, PdfText] = {}
+    completed = []
+    for found in items:
+        url = pdf_url(found.item.values, pdf)
+        document = latest.get(url) if url else None
+        if url and document is None:
+            summary.pdfs_missing += 1
+        if document is not None and document.sha256 not in texts:
+            text = read_pdf_text(document, blobs, extracted_at)
+            texts[document.sha256] = text
+            if text.error is None:
+                summary.pdfs_read += 1
+            else:
+                summary.pdfs_unreadable.append((document.url, text.error))
+                logger.warning(kv("pdf_unreadable", url=document.url, reason=text.error))
+        values = {**found.item.values, PDF_HASH_FIELD: document.sha256 if document else None}
+        completed.append(replace(found, item=replace(found.item, values=values)))
+    return completed, list(texts.values())
+
+
 def _prove_gone(
     absent: list[StoredRecord],
     documents: list[RawDocument],
@@ -191,10 +226,12 @@ def extract_spec(config: SourceConfig) -> ExtractConfig:
 
 
 def _find_documents(
-    config: SourceConfig, index: RawIndex, blobs: BlobStore, summary: ExtractSummary
+    config: SourceConfig,
+    latest: Mapping[str, RawDocument],
+    blobs: BlobStore,
+    summary: ExtractSummary,
 ) -> tuple[list[RawDocument], list[RawDocument]]:
     """The list pages, if the source follows links, and the pages that hold the items."""
-    latest = index.latest()
     configured = _latest_documents(config.name, map(str, config.urls), latest, summary)
     if config.follow is None:
         return [], configured
@@ -239,14 +276,11 @@ def _check_document(
 ) -> tuple[ParsedPage, PageCheck] | None:
     """Parse and validate one page, recording a failure on the summary."""
     try:
-        check_content_type(document.content_type, spec.is_json)
-        parse = parse_json_page if spec.is_json else parse_page
-        page = parse(blobs.get(document.blob_key), document.content_type, document.page_url, spec)
+        return read_page(document, blobs, spec)
     except ExtractionError as exc:
         summary.failed_pages.append((document.url, str(exc)))
         logger.warning(kv("page_failed", url=document.url, reason=exc))
         return None
-    return page, validate_page(page, spec)
 
 
 def record_key(spec: ExtractConfig, values: Mapping[str, Value | None]) -> dict[str, str]:

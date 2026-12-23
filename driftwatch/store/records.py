@@ -75,6 +75,18 @@ class QuarantinedRecord:
 
 
 @dataclass(frozen=True)
+class PdfText:
+    """The text of one PDF, identified by its content; error says why there is none."""
+
+    source: str
+    sha256: str
+    url: str
+    pages: list[str]
+    error: str | None
+    extracted_at: datetime
+
+
+@dataclass(frozen=True)
 class HistoryEntry:
     """One entry of a record's history: what changed, and which run noticed."""
 
@@ -100,4 +112,8 @@ class RecordStore(Protocol):
 
     def save_quarantined(self, items: Sequence[QuarantinedRecord]) -> None:
         """Insert or update quarantined items by source, page content and position."""
+        ...
+
+    def save_pdf_texts(self, texts: Sequence[PdfText]) -> None:
+        """Insert or update PDF texts by source and content."""
         ...

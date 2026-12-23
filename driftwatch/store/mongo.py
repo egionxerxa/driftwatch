@@ -25,6 +25,7 @@ from driftwatch.store.documents import (
 from driftwatch.store.records import (
     HistoryEntry,
     Identity,
+    PdfText,
     QuarantinedRecord,
     RecordVersion,
     StoredRecord,
@@ -37,13 +38,14 @@ INDEXES = {
     "records": ("source", "key"),
     "record_versions": ("source", "key", "version"),
     "quarantine": ("source", "url", "raw_sha256", "position"),
+    "pdf_texts": ("source", "sha256"),
     "fetch_state": ("source", "url"),
     "runs": ("run_id",),
 }
 
 
 class MongoStore:
-    """Records, versions, quarantine, fetch state and run reports in one MongoDB database."""
+    """Records, history, quarantine, PDF texts, fetch state and reports in one database."""
 
     def __init__(self, client: MongoClient[Document], db_name: str) -> None:
         self._client = client
@@ -176,6 +178,25 @@ class MongoStore:
         ]
         if operations:
             self._write("quarantine", operations)
+
+    def save_pdf_texts(self, texts: Sequence[PdfText]) -> None:
+        operations = [
+            UpdateOne(
+                {"source": text.source, "sha256": text.sha256},
+                {
+                    "$set": {
+                        "url": text.url,
+                        "pages": text.pages,
+                        "error": text.error,
+                        "extracted_at": text.extracted_at,
+                    }
+                },
+                upsert=True,
+            )
+            for text in texts
+        ]
+        if operations:
+            self._write("pdf_texts", operations)
 
     def load_validators(self, source: str) -> dict[str, Validators]:
         try:

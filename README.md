@@ -4,7 +4,7 @@ A correctness-first web crawling and extraction engine. You describe a website i
 
 **Core rule: silently wrong data is worse than a crash.** When something looks off (a block page, a robots.txt we can't read, a broken config, a price it can't read with certainty), Driftwatch stops, quarantines or reports it. It never quietly carries on.
 
-## Status: Sprint 3 – versions, change tracking and run reports
+## Status: Sprint 4 – real sources, JSON and PDFs
 
 What works today:
 
@@ -17,6 +17,7 @@ What works today:
 - Config-driven extraction with CSS selectors: an item selector, typed fields (`string`, `int`, `decimal`, `url`, `date`), a record key, and rules (`required`, `pattern`, `min`, `max`).
 - JSON pages and APIs, read with simple paths such as `$.jobs[*]` and checked by the same rules.
 - Links followed from a list to its detail pages: one level, same host only, with a hard page limit.
+- PDFs linked from a record: downloaded, read page by page and stored. Scanned, encrypted, damaged and garbled ones are reported with a reason.
 - Fixed words turned into values (`star-rating Three` into `3`) and numbers in English or European format (`1,234.56` or `1.234,56`).
 - Strict validation. An item with a missing, ambiguous or unreadable field goes to quarantine with every reason, never into the records.
 - Drift detection: a page where the item selector matches nothing, or a required field is missing on most items, fails the run.
@@ -27,7 +28,7 @@ What works today:
 - A saved report for every run.
 - A CLI with `driftwatch sources`, `fetch`, `extract`, `run`, `report` and `changes`.
 
-What doesn't exist yet: sources that use PDFs (the PDF reader is there, but no command calls it yet), LLM extraction and everything else in the roadmap below.
+What doesn't exist yet: OCR for scanned PDFs, LLM extraction and everything else in the roadmap below.
 
 ## Quick start
 
@@ -41,6 +42,7 @@ docker compose up -d
 uv run driftwatch sources
 uv run driftwatch run books_toscrape
 uv run driftwatch run hackernews_jobs
+uv run driftwatch run edpb_documents
 ```
 
 Example output:
@@ -73,12 +75,12 @@ export DRIFTWATCH_MONGO_URI=mongodb://localhost:27018
 | `driftwatch report <source>` | Show the last run's report (`--last N` for more) |
 | `driftwatch changes <source>` | Show the latest record changes (`--limit N`, default 20) |
 
-Options: `--limit N` fetches only the first N URLs, lists included (`fetch`, `run`). `--accept-changes` saves a run that would be held back (`extract`, `run`). `--sources-dir PATH` reads configs from another folder.
+Options: `--limit N` fetches only the first N URLs, lists and PDFs included (`fetch`, `run`). `--accept-changes` saves a run that would be held back (`extract`, `run`). `--sources-dir PATH` reads configs from another folder.
 
 Exit codes:
 
 - `0`: every URL ended as ok, not modified or not found, and extraction had no failed pages, no drift, nothing held back and quarantine within the limit.
-- `1`: anything was blocked, a list had no readable links, errored, skipped or disallowed by robots.txt, or extraction found drift, unreadable pages, too much quarantine or suspiciously many changes.
+- `1`: anything was blocked, a list had no readable links, errored, skipped or disallowed by robots.txt, or extraction found drift, unreadable pages, too much quarantine, too many unreadable PDFs or suspiciously many changes.
 - `2`: the config or setup is invalid, including a MongoDB that can't be reached.
 
 ### Settings
@@ -165,6 +167,18 @@ follow:
 
 JSON lists use `path`, and `url` builds the address if the list only has IDs. See `sources/hackernews_jobs.yaml`. If a list only shows the newest items, set `track_gone: false` under `extract`, so older ones aren't marked as gone.
 
+To also read the PDF a record links to, name its field under `extract`:
+
+```yaml
+extract:
+  pdf:
+    field: pdf_url            # a field of type url
+    max_files: 10             # required: at most this many PDFs per run
+    max_unreadable_ratio: 0.5 # fail the run if more than this share can't be read
+```
+
+The record gets a `pdf_sha256` value, and the text is stored in the `pdf_texts` collection under that hash. See [PDF text](docs/concepts/pdf-text.md) and `sources/edpb_documents.yaml`.
+
 Unknown and repeated fields are rejected, so a typo can't be silently ignored. Selectors, paths, patterns and date formats are checked when the config loads. See [Extraction and validation](docs/concepts/extraction-and-validation.md) for exactly what each rule accepts.
 
 ## Roadmap
@@ -172,7 +186,7 @@ Unknown and repeated fields are rejected, so a typo can't be silently ignored. S
 - [x] **Sprint 1:** project setup, config validation, polite fetching, raw storage, CLI, tests, CI
 - [x] **Sprint 2:** HTML parsing, config-driven extraction, validation and quarantine, MongoDB storage, first end-to-end run
 - [x] **Sprint 3:** versioning, change detection, deduplication, run reports with health checks
-- [ ] **Sprint 4:** PDF extraction, real source packs (Hacker News jobs via API, an EU regulatory source)
+- [x] **Sprint 4:** JSON extraction, following links, PDF text, real sources (Hacker News jobs via API, EDPB documents)
 - [ ] **Sprint 5:** LLM-assisted extraction with grounding checks, accuracy evaluation
 - [ ] **Sprint 6:** Docker, GCP Cloud Run jobs, cloud blob storage, deploy pipeline
 
@@ -201,6 +215,8 @@ driftwatch/
     json_page.py    items and raw field values from JSON
     json_path.py    the paths used for JSON
     links.py        FollowConfig, links from a list to its pages
+    reader.py       one stored page -> checked items, HTML or JSON
+    attachments.py  which PDFs to download, and their stored text
     pdf.py          PDF text page by page, refusing scans and damaged files
     validate.py     type conversion, rules, quarantine reasons, drift
     runner.py       one extract run: latest raw pages -> records + quarantine
@@ -228,7 +244,7 @@ data/raw/{source}/{sha256[:2]}/{sha256}.{ext}   raw response bodies
 data/raw/{source}/index.jsonl                   one line per downloaded or confirmed URL
 ```
 
-MongoDB collections: `records`, `record_versions`, `quarantine`, `fetch_state` and `runs`. See [MongoDB storage](docs/concepts/mongodb-storage.md).
+MongoDB collections: `records`, `record_versions`, `quarantine`, `pdf_texts`, `fetch_state` and `runs`. See [MongoDB storage](docs/concepts/mongodb-storage.md).
 
 ## Design notes
 

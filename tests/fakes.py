@@ -9,6 +9,7 @@ from driftwatch.report import RunReport
 from driftwatch.store.records import (
     HistoryEntry,
     Identity,
+    PdfText,
     QuarantinedRecord,
     Record,
     RecordVersion,
@@ -44,6 +45,7 @@ class InMemoryStore:
         self.history: list[HistoryEntry] = []
         self.reports: list[RunReport] = []
         self.quarantine: dict[tuple[str, str, str, int], QuarantinedRecord] = {}
+        self.pdf_texts: dict[tuple[str, str], PdfText] = {}
         self.validators: dict[str, dict[str, Validators]] = {}
         self.closed = False
 
@@ -84,6 +86,10 @@ class InMemoryStore:
     def save_quarantined(self, items: Sequence[QuarantinedRecord]) -> None:
         for item in items:
             self.quarantine[(item.source, item.url, item.raw_sha256, item.position)] = item
+
+    def save_pdf_texts(self, texts: Sequence[PdfText]) -> None:
+        for text in texts:
+            self.pdf_texts[(text.source, text.sha256)] = text
 
     def load_validators(self, source: str) -> dict[str, Validators]:
         return dict(self.validators.get(source, {}))
