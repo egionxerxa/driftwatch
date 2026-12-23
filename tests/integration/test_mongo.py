@@ -13,11 +13,13 @@ from bson.decimal128 import Decimal128
 from driftwatch.errors import StorageError
 from driftwatch.extract.summary import ExtractSummary
 from driftwatch.extract.validate import FieldProblem, Problem
+from driftwatch.facts.grounding import Fact
+from driftwatch.facts.summary import FactsSummary
 from driftwatch.fetch.summary import FetchSummary
 from driftwatch.models import FetchOutcome
 from driftwatch.report import RunReport
 from driftwatch.store.mongo import MongoStore
-from driftwatch.store.records import PdfText, QuarantinedRecord, Record, RecordVersion
+from driftwatch.store.records import PdfFacts, PdfText, QuarantinedRecord, Record, RecordVersion
 from driftwatch.store.state import Validators
 from driftwatch.track.diff import Change, ChangeKind, FieldChange
 from driftwatch.track.versions import gone_versions, next_version
@@ -195,3 +197,37 @@ def test_pdf_text_is_stored_once_per_content(store: MongoStore) -> None:
     store.save_pdf_texts([fixed])
     [doc] = store.collection("pdf_texts").find()
     assert (doc["pages"], doc["error"], doc["extracted_at"]) == (["one", ""], None, T2)
+
+
+def test_pdf_texts_and_facts_round_trip(store: MongoStore) -> None:
+    texts = [
+        PdfText("demo", "b" * 64, "https://x/b", ["one", "two"], None, T1),
+        PdfText("demo", "a" * 64, "https://x/a", [], "scan", T1),
+        PdfText("other", "c" * 64, "https://x/c", ["x"], None, T1),
+    ]
+    store.save_pdf_texts(texts)
+    assert list(store.load_pdf_texts("demo")) == [texts[1], texts[0]]
+
+    facts = PdfFacts(
+        source="demo",
+        sha256="b" * 64,
+        url="https://x/b",
+        facts={"adopted": Fact(date(2026, 11, 10), "Adopted on", 1), "group": Fact(None)},
+        problems=(FieldProblem("number", Problem.QUOTE_NOT_FOUND, "why"),),
+        asked=("group", "number"),
+        model="m",
+        method="one",
+        read_at=T1,
+    )
+    store.save_pdf_facts(facts)
+    store.save_pdf_facts(facts)
+    assert store.load_pdf_facts("demo", "one") == [facts]
+    assert store.load_pdf_facts("demo", "two") == []
+
+
+def test_facts_report_round_trips_and_older_reports_still_load(store: MongoStore) -> None:
+    summary = FactsSummary("demo", "m", 2, 1, 1, 3, 0, [("https://x", "number", "why")])
+    store.save_report(RunReport("r1", "demo", "facts", T1, T2, facts=summary))
+    assert store.load_reports("demo", 1)[0].facts == summary
+    store.collection("runs").update_one({"run_id": "r1"}, {"$unset": {"facts": ""}})
+    assert store.load_reports("demo", 1)[0].facts is None

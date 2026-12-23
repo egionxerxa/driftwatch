@@ -1,5 +1,6 @@
 """Converting between Driftwatch objects and MongoDB documents."""
 
+from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, cast
@@ -8,16 +9,19 @@ from bson.decimal128 import Decimal128
 from pydantic import TypeAdapter
 
 from driftwatch.extract.summary import ExtractSummary
-from driftwatch.extract.validate import Value
+from driftwatch.extract.validate import FieldProblem, Problem, Value
+from driftwatch.facts.grounding import Fact
+from driftwatch.facts.summary import FactsSummary
 from driftwatch.fetch.summary import FetchSummary
 from driftwatch.report import RunReport
-from driftwatch.store.records import HistoryEntry, Record, RecordVersion
+from driftwatch.store.records import HistoryEntry, PdfFacts, PdfText, Record, RecordVersion
 from driftwatch.track.diff import Change, ChangeKind, FieldChange
 
 Document = dict[str, Any]
 
 FETCH_SUMMARY = TypeAdapter[FetchSummary | None](FetchSummary | None)
 EXTRACT_SUMMARY = TypeAdapter[ExtractSummary | None](ExtractSummary | None)
+FACTS_SUMMARY = TypeAdapter[FactsSummary | None](FactsSummary | None)
 
 
 def version_fields(version: RecordVersion) -> Document:
@@ -90,6 +94,53 @@ def to_history_entry(doc: Document) -> HistoryEntry:
     )
 
 
+def to_pdf_text(doc: Document) -> PdfText:
+    """Rebuild a PDF text from its document in the pdf_texts collection."""
+    names = ("source", "sha256", "url", "pages", "error", "extracted_at")
+    return PdfText(**{name: doc[name] for name in names})
+
+
+def problem_fields(problems: Iterable[FieldProblem]) -> list[Document]:
+    """Rejected fields with the reason, as plain data."""
+    return [{"field": p.field, "problem": str(p.problem), "detail": p.detail} for p in problems]
+
+
+def pdf_facts_fields(facts: PdfFacts) -> Document:
+    """Everything about a PDF's facts except the source and hash that identify them."""
+    return {
+        "url": facts.url,
+        "facts": {
+            name: {"value": to_bson(fact.value), "quote": fact.quote, "page": fact.page}
+            for name, fact in facts.facts.items()
+        },
+        "problems": problem_fields(facts.problems),
+        "asked": list(facts.asked),
+        "model": facts.model,
+        "method": facts.method,
+        "read_at": facts.read_at,
+    }
+
+
+def to_pdf_facts(doc: Document) -> PdfFacts:
+    """Rebuild facts from their document in the pdf_facts collection."""
+    return PdfFacts(
+        source=doc["source"],
+        sha256=doc["sha256"],
+        url=doc["url"],
+        facts={
+            name: Fact(from_bson(fact["value"]), fact["quote"], fact["page"])
+            for name, fact in doc["facts"].items()
+        },
+        problems=tuple(
+            FieldProblem(p["field"], Problem(p["problem"]), p["detail"]) for p in doc["problems"]
+        ),
+        asked=tuple(doc["asked"]),
+        model=doc["model"],
+        method=doc["method"],
+        read_at=doc["read_at"],
+    )
+
+
 def report_fields(report: RunReport) -> Document:
     """A report as plain data; succeeded is stored so runs can be filtered by it."""
     return {
@@ -100,6 +151,7 @@ def report_fields(report: RunReport) -> Document:
         "succeeded": report.succeeded,
         "fetch": FETCH_SUMMARY.dump_python(report.fetch, mode="json"),
         "extract": EXTRACT_SUMMARY.dump_python(report.extract, mode="json"),
+        "facts": FACTS_SUMMARY.dump_python(report.facts, mode="json"),
     }
 
 
@@ -113,4 +165,5 @@ def to_report(doc: Document) -> RunReport:
         finished_at=doc["finished_at"],
         fetch=FETCH_SUMMARY.validate_python(doc["fetch"]),
         extract=EXTRACT_SUMMARY.validate_python(doc["extract"]),
+        facts=FACTS_SUMMARY.validate_python(doc.get("facts")),
     )

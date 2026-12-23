@@ -1,7 +1,7 @@
 """Test doubles shared by several test modules."""
 
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from types import TracebackType
 
@@ -9,6 +9,7 @@ from driftwatch.report import RunReport
 from driftwatch.store.records import (
     HistoryEntry,
     Identity,
+    PdfFacts,
     PdfText,
     QuarantinedRecord,
     Record,
@@ -46,6 +47,7 @@ class InMemoryStore:
         self.reports: list[RunReport] = []
         self.quarantine: dict[tuple[str, str, str, int], QuarantinedRecord] = {}
         self.pdf_texts: dict[tuple[str, str], PdfText] = {}
+        self.pdf_facts: dict[tuple[str, str], PdfFacts] = {}
         self.validators: dict[str, dict[str, Validators]] = {}
         self.closed = False
 
@@ -90,6 +92,16 @@ class InMemoryStore:
     def save_pdf_texts(self, texts: Sequence[PdfText]) -> None:
         for text in texts:
             self.pdf_texts[(text.source, text.sha256)] = text
+
+    def load_pdf_texts(self, source: str) -> Iterable[PdfText]:
+        return [text for (name, _), text in self.pdf_texts.items() if name == source]
+
+    def load_pdf_facts(self, source: str, method: str) -> list[PdfFacts]:
+        found = self.pdf_facts.values()
+        return [facts for facts in found if (facts.source, facts.method) == (source, method)]
+
+    def save_pdf_facts(self, facts: PdfFacts) -> None:
+        self.pdf_facts[(facts.source, facts.sha256)] = facts
 
     def load_validators(self, source: str) -> dict[str, Validators]:
         return dict(self.validators.get(source, {}))

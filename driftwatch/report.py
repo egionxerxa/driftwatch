@@ -6,12 +6,15 @@ from typing import Literal
 
 from driftwatch.extract.summary import ExtractSummary
 from driftwatch.extract.validate import Value
+from driftwatch.facts.evaluate import Evaluation
+from driftwatch.facts.scoring import Score, Verdict
+from driftwatch.facts.summary import FactsSummary
 from driftwatch.fetch.summary import FetchSummary
 from driftwatch.models import FetchOutcome
 from driftwatch.store.records import HistoryEntry
 from driftwatch.track.diff import ChangeKind
 
-Command = Literal["fetch", "extract", "run"]
+Command = Literal["fetch", "extract", "run", "facts"]
 
 TIME_FORMAT = "%Y-%m-%d %H:%M UTC"
 MAIN_COUNTS = (
@@ -43,11 +46,13 @@ class RunReport:
     finished_at: datetime
     fetch: FetchSummary | None = None
     extract: ExtractSummary | None = None
+    facts: FactsSummary | None = None
 
     @property
     def succeeded(self) -> bool:
         """True only if every step that ran succeeded."""
-        return all(step.succeeded for step in (self.fetch, self.extract) if step is not None)
+        steps = (self.fetch, self.extract, self.facts)
+        return all(step.succeeded for step in steps if step is not None)
 
 
 def format_report(report: RunReport) -> str:
@@ -68,6 +73,8 @@ def format_summaries(report: RunReport) -> str:
         parts.append(format_summary(report.fetch))
     if report.extract is not None:
         parts.append(format_extract_summary(report.extract))
+    if report.facts is not None:
+        parts.append(format_facts_summary(report.facts))
     return "\n".join(parts)
 
 
@@ -159,3 +166,41 @@ def format_extract_summary(summary: ExtractSummary) -> str:
     if summary.held:
         lines.append("  no records were saved; if the site really changed, use --accept-changes")
     return "\n".join(lines)
+
+
+def format_facts_summary(summary: FactsSummary) -> str:
+    """The human-readable summary printed after reading facts."""
+    lines = [
+        f"Driftwatch facts  source={summary.source}  model={summary.model or 'none, rules only'}",
+        f"  documents {summary.documents} | read now {summary.read_now} | "
+        f"model asked {summary.asked} times",
+        f"  facts found {summary.found} | not stated {summary.not_stated} | "
+        f"rejected {len(summary.rejected)}",
+    ]
+    lines.extend(f"  rejected: {url}: {name}: {why}" for url, name, why in summary.rejected)
+    lines.extend(f"  {name} was rejected in most documents" for name in summary.broken)
+    if not summary.documents:
+        lines.append("  no PDF texts stored yet, use run first")
+    return "\n".join(lines)
+
+
+def format_evaluation(evaluation: Evaluation, title: str) -> str:
+    """The score per fact, and every answer that wasn't right."""
+    lines = [f"Driftwatch evaluate  {title}  documents={evaluation.documents}"]
+    rows = [*evaluation.scores.items(), ("all", evaluation.total)] if evaluation.scores else []
+    lines.extend(f"  {name:<14} {format_score(entry)}" for name, entry in rows)
+    if evaluation.asked:
+        lines.append(f"  model asked {evaluation.asked} times")
+    lines.extend(f"  {url}: {name}: {detail}" for url, name, detail in evaluation.mistakes)
+    lines.extend(f"  skipped: {url}: {reason}" for url, reason in evaluation.skipped)
+    return "\n".join(lines)
+
+
+def format_score(entry: Score) -> str:
+    """Counts instead of percentages, because the samples are small."""
+    counts = entry.counts
+    return (
+        f"found {counts[Verdict.RIGHT]} of {entry.stated} | wrong {counts[Verdict.WRONG]} | "
+        f"missed {counts[Verdict.MISSED]} | rejected {counts[Verdict.REJECTED]} | "
+        f"correctly not stated {counts[Verdict.RIGHT_NOT_STATED]}"
+    )

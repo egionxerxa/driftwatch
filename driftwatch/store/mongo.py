@@ -1,6 +1,6 @@
 """MongoDB implementation of the record, report and state stores."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime
 from types import TracebackType
 from typing import Self
@@ -16,8 +16,12 @@ from driftwatch.report import RunReport
 from driftwatch.store.documents import (
     Document,
     change_fields,
+    pdf_facts_fields,
+    problem_fields,
     report_fields,
     to_history_entry,
+    to_pdf_facts,
+    to_pdf_text,
     to_record,
     to_report,
     version_fields,
@@ -25,6 +29,7 @@ from driftwatch.store.documents import (
 from driftwatch.store.records import (
     HistoryEntry,
     Identity,
+    PdfFacts,
     PdfText,
     QuarantinedRecord,
     RecordVersion,
@@ -39,13 +44,14 @@ INDEXES = {
     "record_versions": ("source", "key", "version"),
     "quarantine": ("source", "url", "raw_sha256", "position"),
     "pdf_texts": ("source", "sha256"),
+    "pdf_facts": ("source", "sha256"),
     "fetch_state": ("source", "url"),
     "runs": ("run_id",),
 }
 
 
 class MongoStore:
-    """Records, history, quarantine, PDF texts, fetch state and reports in one database."""
+    """Records, history, quarantine, PDF texts, facts, fetch state and reports in one database."""
 
     def __init__(self, client: MongoClient[Document], db_name: str) -> None:
         self._client = client
@@ -164,10 +170,7 @@ class MongoStore:
                 {
                     "$set": {
                         "raw": item.raw,
-                        "problems": [
-                            {"field": p.field, "problem": str(p.problem), "detail": p.detail}
-                            for p in item.problems
-                        ],
+                        "problems": problem_fields(item.problems),
                         "last_seen_at": item.quarantined_at,
                     },
                     "$setOnInsert": {"first_seen_at": item.quarantined_at},
@@ -197,6 +200,30 @@ class MongoStore:
         ]
         if operations:
             self._write("pdf_texts", operations)
+
+    def load_pdf_texts(self, source: str) -> Iterator[PdfText]:
+        """One at a time, since all texts together can be large."""
+        hashes = {"source": 1, "sha256": 1, "_id": 0}
+        try:
+            keys = list(self._db["pdf_texts"].find({"source": source}, hashes).sort("sha256", 1))
+            for key in keys:
+                doc = self._db["pdf_texts"].find_one(key)
+                if doc is not None:
+                    yield to_pdf_text(doc)
+        except PyMongoError as exc:
+            raise StorageError(f"could not read PDF texts for {source}: {exc}") from exc
+
+    def load_pdf_facts(self, source: str, method: str) -> list[PdfFacts]:
+        try:
+            cursor = self._db["pdf_facts"].find({"source": source, "method": method})
+            return [to_pdf_facts(doc) for doc in cursor]
+        except PyMongoError as exc:
+            raise StorageError(f"could not read facts for {source}: {exc}") from exc
+
+    def save_pdf_facts(self, facts: PdfFacts) -> None:
+        key = {"source": facts.source, "sha256": facts.sha256}
+        update = {"$set": pdf_facts_fields(facts)}
+        self._write("pdf_facts", [UpdateOne(key, update, upsert=True)])
 
     def load_validators(self, source: str) -> dict[str, Validators]:
         try:

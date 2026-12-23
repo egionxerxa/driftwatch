@@ -1,12 +1,13 @@
 """Records, their versions and quarantined items, and the store that keeps them."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
 from driftwatch.extract.page import RawItem
 from driftwatch.extract.validate import FieldProblem, Value
+from driftwatch.facts.grounding import Fact
 from driftwatch.track.diff import Change, Snapshot
 
 Identity = tuple[tuple[str, str], ...]
@@ -87,6 +88,24 @@ class PdfText:
 
 
 @dataclass(frozen=True)
+class PdfFacts:
+    """The checked facts of one PDF; asked lists the ones a model answered.
+
+    method identifies the rules, prompt and model, so changed ones are read again.
+    """
+
+    source: str
+    sha256: str
+    url: str
+    facts: dict[str, Fact]
+    problems: tuple[FieldProblem, ...]
+    asked: tuple[str, ...]
+    model: str | None
+    method: str
+    read_at: datetime
+
+
+@dataclass(frozen=True)
 class HistoryEntry:
     """One entry of a record's history: what changed, and which run noticed."""
 
@@ -116,4 +135,20 @@ class RecordStore(Protocol):
 
     def save_pdf_texts(self, texts: Sequence[PdfText]) -> None:
         """Insert or update PDF texts by source and content."""
+        ...
+
+
+class FactStore(Protocol):
+    """Where PDF texts are read from and their facts are written."""
+
+    def load_pdf_texts(self, source: str) -> Iterable[PdfText]:
+        """Every PDF text of the source, one at a time."""
+        ...
+
+    def load_pdf_facts(self, source: str, method: str) -> list[PdfFacts]:
+        """The facts of the source that were read with this method."""
+        ...
+
+    def save_pdf_facts(self, facts: PdfFacts) -> None:
+        """Insert or replace the facts of one PDF."""
         ...
