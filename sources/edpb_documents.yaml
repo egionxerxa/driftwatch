@@ -35,3 +35,19 @@ extract:
       attr: href
       type: url
       required: false
+facts:
+  number:
+    question: What is the number of this document, such as 7/2025?
+    pattern: '[1-9]\d{0,2}/20\d{2}'
+  adopted:
+    question: On which date was this document itself adopted?
+    type: date
+    date_format: "%d %B %Y"
+    evidence: Adopted on {value}
+  authority:
+    question: Which national supervisory authority asked for this document or wrote the draft decision it is about?
+    required: false
+    last_page: 2
+  organisation:
+    question: Which company or group is this document about?
+    required: false

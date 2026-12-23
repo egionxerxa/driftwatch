@@ -1,6 +1,7 @@
 """Source configs and runtime settings, validated with pydantic."""
 
 import logging
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Self
@@ -19,7 +20,8 @@ from yaml.composer import ComposerError
 
 from driftwatch.errors import ConfigError, SourceNotFoundError
 from driftwatch.extract.links import FollowConfig
-from driftwatch.extract.spec import ExtractConfig
+from driftwatch.extract.spec import FIELD_NAME, ExtractConfig
+from driftwatch.facts.spec import FactSpec
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
 
@@ -64,6 +66,7 @@ class SourceConfig(BaseModel):
     fetch: FetchConfig = FetchConfig()
     follow: FollowConfig | None = None
     extract: ExtractConfig | None = None
+    facts: dict[str, FactSpec] | None = Field(default=None, min_length=1)
 
     @field_validator("urls")
     @classmethod
@@ -75,6 +78,21 @@ class SourceConfig(BaseModel):
                 raise ValueError(f"duplicate URL {url}")
             seen.add(str(url))
         return urls
+
+    @field_validator("facts")
+    @classmethod
+    def _valid_fact_names(cls, facts: dict[str, FactSpec] | None) -> dict[str, FactSpec] | None:
+        bad = [name for name in facts or {} if not re.fullmatch(FIELD_NAME, name)]
+        if bad:
+            raise ValueError(f"fact names must match {FIELD_NAME}: {', '.join(bad)}")
+        return facts
+
+    @model_validator(mode="after")
+    def _facts_need_pdf_text(self) -> Self:
+        """Facts are read from PDFs, so without extract.pdf there is nothing to read."""
+        if self.facts is not None and (self.extract is None or self.extract.pdf is None):
+            raise ValueError("facts needs extract.pdf")
+        return self
 
     @model_validator(mode="after")
     def _robots_off_only_for_local_hosts(self) -> Self:

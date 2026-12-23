@@ -74,6 +74,28 @@ def check_selector(selector: str) -> str:
     return selector
 
 
+def check_pattern(pattern: str) -> str:
+    """Reject regular expressions that don't compile."""
+    try:
+        re.compile(pattern)
+    except re.error as exc:
+        raise ValueError(f"invalid regular expression: {exc}") from exc
+    return pattern
+
+
+def check_date_format(date_format: str) -> str:
+    """strptime accepts almost anything, so round-trip a known date to catch nonsense."""
+    if date_format != UNIX:
+        sample = datetime(2001, 2, 3)
+        try:
+            parsed = datetime.strptime(sample.strftime(date_format), date_format)
+        except ValueError as exc:
+            raise ValueError(f"invalid date_format {date_format!r}") from exc
+        if parsed.date() != sample.date():
+            raise ValueError(f"date_format {date_format!r} does not capture a full date")
+    return date_format
+
+
 class FieldSpec(BaseModel):
     """How to read, convert and check one field of an item."""
 
@@ -106,26 +128,12 @@ class FieldSpec(BaseModel):
     @field_validator("pattern")
     @classmethod
     def _valid_pattern(cls, pattern: str | None) -> str | None:
-        if pattern is not None:
-            try:
-                re.compile(pattern)
-            except re.error as exc:
-                raise ValueError(f"invalid regular expression: {exc}") from exc
-        return pattern
+        return None if pattern is None else check_pattern(pattern)
 
     @field_validator("date_format")
     @classmethod
     def _valid_date_format(cls, date_format: str | None) -> str | None:
-        """strptime accepts almost anything, so round-trip a known date to catch nonsense."""
-        if date_format is not None and date_format != UNIX:
-            sample = datetime(2001, 2, 3)
-            try:
-                parsed = datetime.strptime(sample.strftime(date_format), date_format)
-            except ValueError as exc:
-                raise ValueError(f"invalid date_format {date_format!r}") from exc
-            if parsed.date() != sample.date():
-                raise ValueError(f"date_format {date_format!r} does not capture a full date")
-        return date_format
+        return None if date_format is None else check_date_format(date_format)
 
     @field_validator("map")
     @classmethod

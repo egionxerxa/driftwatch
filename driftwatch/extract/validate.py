@@ -37,6 +37,10 @@ class Problem(StrEnum):
     INVALID = "invalid"
     OUT_OF_RANGE = "out_of_range"
     DUPLICATE_KEY = "duplicate_key"
+    WRONG_PAGE = "wrong_page"
+    QUOTE_NOT_FOUND = "quote_not_found"
+    VALUE_NOT_IN_QUOTE = "value_not_in_quote"
+    NO_EVIDENCE = "no_evidence"
 
 
 @dataclass(frozen=True)
