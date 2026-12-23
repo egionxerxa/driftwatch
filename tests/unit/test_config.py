@@ -46,6 +46,13 @@ def test_invalid_yaml_names_the_file(tmp_path: Path) -> None:
         load_source("demo", tmp_path)
 
 
+def test_repeated_key_is_rejected_instead_of_keeping_the_last(tmp_path: Path) -> None:
+    text = "extract:\n  fields:\n    rating:\n      map:\n        Three: 3\n        Three: 4\n"
+    write_source(tmp_path, "demo", text)
+    with pytest.raises(ConfigError, match=r"duplicate key 'Three'[\s\S]*line 6"):
+        load_source("demo", tmp_path)
+
+
 def test_top_level_must_be_a_mapping(tmp_path: Path) -> None:
     write_source(tmp_path, "demo", "- just\n- a list\n")
     with pytest.raises(ConfigError, match="mapping"):

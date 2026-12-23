@@ -2,8 +2,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- `map` turns fixed words into values, such as `star-rating Three` into `3`. Text that isn't listed is quarantined as `unmapped`.
+- `number_format: "1.234,56"` reads numbers with a decimal comma. The default is still `"1,234.56"`.
+
+### Changed
+
+- `books_toscrape` stores `rating` as a number from 1 to 5. The first extraction reports existing records as changed by the config, not by the site.
+- A key that appears twice in a source file is an error. Before, the last one silently won.
+
 ### Fixed
 
+- `0,123` is now rejected. Before, it was read as `123`.
 - robots.txt rules with `*` and `$` are now understood, and the longest matching rule wins. Before, such rules were ignored, so some forbidden pages could be fetched and some allowed ones were refused.
 - A robots.txt request answered with a 2xx status other than `200` now disallows the site instead of allowing everything.
 - `Crawl-delay` accepts fractions such as `0.5`.

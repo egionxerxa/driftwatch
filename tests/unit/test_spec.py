@@ -79,6 +79,72 @@ def test_good_date_format_is_accepted() -> None:
     assert field_spec(selector="p", type="date", date_format="%d %B %Y").date_format == "%d %B %Y"
 
 
+@pytest.mark.parametrize("field_type", ["string", "url", "date"])
+def test_number_format_only_for_numbers(field_type: str) -> None:
+    with pytest.raises(ValidationError, match="number_format only allowed for int and decimal"):
+        field_spec(selector="p", type=field_type, number_format="1.234,56")
+
+
+def test_unknown_number_format_lists_the_choices() -> None:
+    with pytest.raises(ValidationError, match=r"1,234\.56.*1\.234,56"):
+        field_spec(selector="p", type="int", number_format="1 234,56")
+
+
+@pytest.mark.parametrize(
+    ("field_type", "value", "expected"),
+    [
+        ("string", "low", "low"),
+        ("int", 3, 3),
+        ("decimal", 3, Decimal(3)),
+        ("decimal", 4.5, Decimal("4.5")),
+    ],
+)
+def test_mapped_values_get_the_field_type(field_type: str, value: object, expected: object) -> None:
+    mapping = field_spec(selector="p", type=field_type, map={"x": value}).map
+    assert mapping == {"x": expected}
+    assert type(mapping["x"]) is type(expected)
+
+
+@pytest.mark.parametrize(
+    ("field_type", "value"),
+    [("string", 3), ("int", "three"), ("int", "3"), ("int", 3.5), ("decimal", "4.5")],
+)
+def test_mapped_value_of_another_type_is_rejected(field_type: str, value: object) -> None:
+    with pytest.raises(ValidationError, match=f"doesn't fit type {field_type}"):
+        field_spec(selector="p", type=field_type, map={"x": value})
+
+
+@pytest.mark.parametrize("value", [True, None, ["a"]])
+def test_mapped_value_must_be_text_or_a_number(value: object) -> None:
+    with pytest.raises(ValidationError, match="valid string"):
+        field_spec(selector="p", map={"x": value})
+
+
+@pytest.mark.parametrize("field_type", ["url", "date"])
+def test_map_is_not_for_urls_or_dates(field_type: str) -> None:
+    with pytest.raises(ValidationError, match="map is only allowed for"):
+        field_spec(selector="p", type=field_type, map={"x": "2026-01-01"})
+
+
+@pytest.mark.parametrize("text", ["", " In stock", "In  stock", "In stock\n"])
+def test_map_text_that_can_never_match_is_rejected(text: str) -> None:
+    with pytest.raises(ValidationError, match="can never match"):
+        field_spec(selector="p", map={text: "yes"})
+
+
+def test_empty_map_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="at least 1 item"):
+        field_spec(selector="p", map={})
+
+
+@pytest.mark.parametrize(
+    "rule", [{"pattern": "x"}, {"min": 1}, {"max": 5}, {"number_format": "1.234,56"}]
+)
+def test_map_cannot_be_combined_with_rules_it_replaces(rule: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError, match=f"map can't be combined with {next(iter(rule))}"):
+        field_spec(selector="p", type="int", map={"x": 1}, **rule)
+
+
 def test_unknown_field_option_is_rejected() -> None:
     with pytest.raises(ValidationError, match="selecter"):
         field_spec(selecter="p")
@@ -129,3 +195,13 @@ def test_fingerprint_changes_with_anything_that_affects_values() -> None:
     other_selector = {"name": {}, "price": {"selector": "i", "type": "decimal"}}
     assert fingerprint() != fingerprint(item_selector="tr")
     assert fingerprint() != fingerprint(fields=other_selector)
+
+
+def test_fingerprint_covers_map_and_number_format() -> None:
+    def with_price(**options: Any) -> str:
+        return fingerprint(fields={"name": {}, "price": {"type": "int", **options}})
+
+    one_two = with_price(map={"One": 1, "Two": 2})
+    assert one_two == with_price(map={"Two": 2, "One": 1})
+    assert one_two != with_price(map={"One": 1, "Two": 3})
+    assert with_price() != with_price(number_format="1.234,56")

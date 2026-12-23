@@ -8,7 +8,16 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    StrictStr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from selectolax.lexbor import LexborHTMLParser, SelectolaxError
 
 FIELD_NAME = r"^[a-z][a-z0-9_]*$"
@@ -25,6 +34,31 @@ class FieldType(StrEnum):
     DECIMAL = "decimal"
     URL = "url"
     DATE = "date"
+
+
+class NumberFormat(StrEnum):
+    """How a site writes numbers; each value shows 1234.56 in that format."""
+
+    COMMA_POINT = "1,234.56"
+    POINT_COMMA = "1.234,56"
+
+    @property
+    def group(self) -> str:
+        """The thousands separator."""
+        return self.value[1]
+
+    @property
+    def point(self) -> str:
+        """The decimal separator."""
+        return self.value[5]
+
+
+ValueMap = dict[str, StrictStr | StrictInt | Decimal]
+MAPPED_TYPES: dict[FieldType, type] = {
+    FieldType.STRING: str,
+    FieldType.INT: int,
+    FieldType.DECIMAL: Decimal,
+}
 
 
 def check_selector(selector: str) -> str:
@@ -49,6 +83,8 @@ class FieldSpec(BaseModel):
     min: Decimal | None = None
     max: Decimal | None = None
     date_format: str | None = Field(default=None, min_length=1)
+    number_format: NumberFormat | None = None
+    map: ValueMap | None = Field(default=None, min_length=1)
 
     @field_validator("selector")
     @classmethod
@@ -79,16 +115,54 @@ class FieldSpec(BaseModel):
                 raise ValueError(f"date_format {date_format!r} does not capture a full date")
         return date_format
 
+    @field_validator("map")
+    @classmethod
+    def _map_keys_can_match(cls, mapping: ValueMap | None) -> ValueMap | None:
+        """Raw text has its whitespace collapsed, so a key with stray spaces is a typo."""
+        for text in mapping or {}:
+            if not text or text != " ".join(text.split()):
+                raise ValueError(f"{text!r} can never match, check its spaces")
+        return mapping
+
+    @field_validator("map")
+    @classmethod
+    def _map_values_fit_type(
+        cls, mapping: ValueMap | None, info: ValidationInfo
+    ) -> ValueMap | None:
+        """A mapped value is final, so it must already have the field's type."""
+        field_type = info.data.get("type")
+        if mapping is None or field_type is None:
+            return mapping
+        if field_type not in MAPPED_TYPES:
+            raise ValueError(f"map is only allowed for string, int and decimal, not {field_type}")
+        values: ValueMap = {}
+        for text, value in mapping.items():
+            if field_type is FieldType.DECIMAL and isinstance(value, int):
+                value = Decimal(value)
+            if not isinstance(value, MAPPED_TYPES[field_type]):
+                raise ValueError(f"{text!r} maps to {value}, which doesn't fit type {field_type}")
+            values[text] = value
+        return values
+
     @model_validator(mode="after")
     def _options_match_type(self) -> Self:
-        """min/max only make sense for numbers and date_format only for dates."""
-        if self.type not in NUMERIC_TYPES and (self.min is not None or self.max is not None):
-            raise ValueError(f"min and max are only allowed for int and decimal, not {self.type}")
+        """Reject options that would have no effect, since they show a misunderstanding."""
+        numeric = self._given("min", "max", "number_format")
+        if numeric and self.type not in NUMERIC_TYPES:
+            names = ", ".join(numeric)
+            raise ValueError(f"{names} only allowed for int and decimal, not {self.type}")
+        unused = self._given("pattern", "min", "max", "number_format")
+        if unused and self.map is not None:
+            raise ValueError(f"map can't be combined with {', '.join(unused)}")
         if self.type is not FieldType.DATE and self.date_format is not None:
             raise ValueError("date_format is only allowed for type date")
         if self.min is not None and self.max is not None and self.min > self.max:
             raise ValueError(f"min {self.min} is greater than max {self.max}")
         return self
+
+    def _given(self, *options: str) -> list[str]:
+        """Which of these options the config sets."""
+        return [name for name in options if getattr(self, name) is not None]
 
 
 class ExtractConfig(BaseModel):

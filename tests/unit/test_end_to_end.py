@@ -59,7 +59,7 @@ async def test_books_page_end_to_end(tmp_path: Path) -> None:
         "url": ATTIC,
         "title": "A Light in the Attic",
         "price": Decimal("51.77"),
-        "rating": "star-rating Three",
+        "rating": 3,
         "in_stock": "In stock",
     }
 

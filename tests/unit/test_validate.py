@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from driftwatch.extract.html import ParsedPage, parse_page
-from driftwatch.extract.spec import ExtractConfig, FieldSpec
+from driftwatch.extract.spec import ExtractConfig, FieldSpec, NumberFormat
 from driftwatch.extract.validate import (
     FieldRejected,
     Problem,
@@ -73,11 +73,34 @@ def test_parse_decimal_accepts_one_clear_number(text: str, expected: Decimal) ->
         "1.2.3",
         "- £5",
         "\u2212£5",
+        "0,123",
+        "01,234",
     ],
 )
 def test_parse_decimal_rejects_anything_unclear(text: str) -> None:
     with pytest.raises(ValueError):
         parse_decimal(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("1.234,56 €", Decimal("1234.56")),
+        ("1.234.567", Decimal(1234567)),
+        ("12,5 %", Decimal("12.5")),
+        ("-0,99", Decimal("-0.99")),
+        ("0,123", Decimal("0.123")),
+        ("1234,5", Decimal("1234.5")),
+    ],
+)
+def test_point_comma_format_reads_european_numbers(text: str, expected: Decimal) -> None:
+    assert parse_decimal(text, NumberFormat.POINT_COMMA) == expected
+
+
+@pytest.mark.parametrize("text", ["1,234.56", "1.5", "0.123", "1.234,-", "1.2345", "1 234,56"])
+def test_point_comma_format_rejects_other_formats(text: str) -> None:
+    with pytest.raises(ValueError):
+        parse_decimal(text, NumberFormat.POINT_COMMA)
 
 
 def test_parse_int_rejects_fractions_even_when_zero() -> None:
@@ -115,6 +138,37 @@ def test_range_is_checked_after_conversion() -> None:
     assert check_field(spec, ["5 stars"], BASE) == 5
     assert rejected(spec, ["6 stars"]).problem is Problem.OUT_OF_RANGE
     assert rejected(spec, ["0 stars"]).problem is Problem.OUT_OF_RANGE
+
+
+def test_the_same_text_depends_on_the_number_format() -> None:
+    english = field(selector="p", type="decimal")
+    european = field(selector="p", type="decimal", number_format="1.234,56")
+    assert check_field(english, ["1.234"], BASE) == Decimal("1.234")
+    assert check_field(european, ["1.234"], BASE) == Decimal(1234)
+
+
+def test_number_format_applies_to_whole_numbers() -> None:
+    spec = field(selector="p", type="int", number_format="1.234,56")
+    assert check_field(spec, ["1.234 Bewertungen"], BASE) == 1234
+    assert rejected(spec, ["3,0"]).problem is Problem.INVALID
+
+
+def test_mapped_text_becomes_its_value() -> None:
+    spec = field(selector="p", type="int", map={"star-rating One": 1, "star-rating Two": 2})
+    assert check_field(spec, ["star-rating Two"], BASE) == 2
+
+
+@pytest.mark.parametrize("text", ["star-rating Six", "star-rating one", "One", "1"])
+def test_text_outside_the_map_is_rejected(text: str) -> None:
+    problem = rejected(field(selector="p", type="int", map={"star-rating One": 1}), [text])
+    assert problem.problem is Problem.UNMAPPED
+    assert repr(text) in problem.detail
+
+
+def test_a_map_does_not_hide_missing_or_ambiguous_values() -> None:
+    spec = field(selector="p", map={"Yes": "in stock"})
+    assert rejected(spec, []).problem is Problem.MISSING
+    assert rejected(spec, ["Yes", "Yes"]).problem is Problem.AMBIGUOUS
 
 
 def test_relative_url_is_resolved_against_the_base() -> None:

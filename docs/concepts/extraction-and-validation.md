@@ -25,6 +25,7 @@ extract:
 - **Selectors are compiled when the config loads.** A typo like `a[` would match nothing, which looks exactly like the site changing its layout. Rejecting it up front means "zero matches" later can only mean real drift.
 - **`date_format` is round-tripped.** `strptime` accepts `%Y` and quietly turns every date into January 1st. The validator formats 2001-02-03, parses it back and rejects the format if the day doesn't survive.
 - **Options must match the type.** `min` on a string or `date_format` on an int is rejected, like any unknown field.
+- **Keys can't repeat.** PyYAML keeps the last of two equal keys without a word. In a `map`, one copy-pasted line would then give every matching item the wrong value.
 - **Key fields must exist and be required.** The key identifies a record across runs, so it can't be missing.
 
 ## Reading: every match is kept
@@ -51,11 +52,31 @@ Pages labelled `iso-8859-1` or `ascii` are decoded as `windows-1252`. Browsers d
 | `missing` | a required field matched nothing |
 | `ambiguous` | a field matched more than one value |
 | `pattern_mismatch` | the raw text doesn't fully match `pattern` |
+| `unmapped` | the raw text isn't listed in `map` |
 | `invalid` | the text can't be converted to the field's type |
 | `out_of_range` | a number is outside `min` / `max` |
 | `duplicate_key` | another item in the same run has the same key but different values |
 
 `pattern` is checked against the raw text, before conversion, with `re.fullmatch`. It guards the shape of what's on the page.
+
+### Fixed sets of words
+
+Some values are words that stand for something else, like the class `star-rating Three`. `map` lists every accepted text and the value it stands for:
+
+```yaml
+rating:
+  selector: p.star-rating
+  attr: class
+  type: int
+  map:
+    star-rating One: 1
+    star-rating Two: 2
+```
+
+- The whole raw text must be listed, exactly as written. Anything else is `unmapped`, so a new word on the site is quarantined instead of guessed.
+- The value on the right is final. It isn't parsed like page text, so it must already have the field's type: `Two: two` on an `int` field fails when the config loads.
+- `map` works for `string`, `int` and `decimal`. It can't be combined with `pattern`, `min`, `max` or `number_format`, because the list already decides what is accepted.
+- Quote words that YAML reads as something else: `"yes"`, `"no"`, `"on"`, `"off"` and plain numbers.
 
 ### Numbers
 
@@ -67,12 +88,20 @@ Pages labelled `iso-8859-1` or `ascii` are decoded as `windows-1252`. Browsers d
 | `-3.5 °C` | `-3.5` | |
 | `12.99 (was 15.99)` | rejected | two numbers; we won't pick one |
 | `1,5` / `1.234,56` | rejected | commas only count in groups of three |
+| `0,123` | rejected | a grouped number never starts with 0, so this must be a decimal comma |
 | `.5`, `5.`, `1.2.3` | rejected | a separator touching the number means we misread it |
 | `- £5` | rejected | a minus sign not attached to the number would otherwise flip it to +5 |
 
 `int` fields also reject `3.0`: a decimal point in a count usually means the selector reads the wrong element. Values are `Decimal`, never `float`, so `0.10` stays `0.10`.
 
-**Assumption:** a comma followed by three digits is a thousands separator, as in English. On a site that writes `1,234` to mean 1.234 this would be wrong. A per-source locale option can be added when a real source needs it.
+By default numbers are read the English way. For sites that write them the other way round, set `number_format` on the field. The setting is an example of the format:
+
+| `number_format` | `1.234,56` | `1,234.56` | `1.234` | `1,234` |
+|---|---|---|---|---|
+| `"1,234.56"` (default) | rejected | 1234.56 | 1.234 | 1234 |
+| `"1.234,56"` | 1234.56 | rejected | 1234 | 1.234 |
+
+The last two columns are why this can't be detected automatically: both readings are valid numbers. Most texts in the wrong format are rejected, but one like `1.234` is not, so check the format when writing a source. It is set per field, because pages often show `1.234,56 €` and carry `1234.56` in an attribute.
 
 ### URLs and dates
 
@@ -105,6 +134,9 @@ Quarantine is one item that failed its rules; it's kept with its raw values and 
 
 **Why parse money as Decimal?**
 Floats can't represent most decimal fractions exactly, so 0.1 + 0.2 isn't 0.3. For prices that's not acceptable, and Decimal keeps the exact digits that were on the page.
+
+**Why not detect the number format?**
+Because `1.234` is a valid number in both formats. Guessing would be right most of the time and wrong by a factor of 1000 the rest. The config states the format, and text that contradicts it is quarantined.
 
 **How do you handle character encodings?**
 Strictly, in a fixed order: BOM, header, meta tag, utf-8. A wrong charset raises an error instead of producing mojibake, and latin-1 labels are read as windows-1252, as browsers do.

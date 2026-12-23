@@ -15,6 +15,7 @@ What works today:
 - Conditional requests (`If-None-Match` / `If-Modified-Since`), so unchanged pages come back as `304` and aren't downloaded again.
 - Content-addressed raw storage on local disk, plus an `index.jsonl` per source.
 - Config-driven extraction with CSS selectors: an item selector, typed fields (`string`, `int`, `decimal`, `url`, `date`), a record key, and rules (`required`, `pattern`, `min`, `max`).
+- Fixed words turned into values (`star-rating Three` into `3`) and numbers in English or European format (`1,234.56` or `1.234,56`).
 - Strict validation. An item with a missing, ambiguous or unreadable field goes to quarantine with every reason, never into the records.
 - Drift detection: a page where the item selector matches nothing, or a required field is missing on most items, fails the run.
 - Records, quarantine and fetch state in MongoDB, written as idempotent upserts.
@@ -120,6 +121,14 @@ extract:
       type: decimal
       min: 0                  # min / max only for int and decimal
       pattern: "£\\d+\\.\\d{2}"  # must match the whole raw text
+      number_format: "1,234.56"  # the default; use "1.234,56" for European numbers
+    rating:
+      selector: p.star-rating
+      attr: class
+      type: int
+      map:                    # every accepted text and its value; string, int or decimal
+        star-rating One: 1
+        star-rating Two: 2
     published:
       selector: time
       type: date
@@ -127,7 +136,7 @@ extract:
       required: false         # fields are required by default
 ```
 
-Unknown fields are rejected, so a typo can't be silently ignored. Selectors, patterns and date formats are checked when the config loads. See [Extraction and validation](docs/concepts/extraction-and-validation.md) for exactly what each rule accepts.
+Unknown and repeated fields are rejected, so a typo can't be silently ignored. Selectors, patterns and date formats are checked when the config loads. See [Extraction and validation](docs/concepts/extraction-and-validation.md) for exactly what each rule accepts.
 
 ## Roadmap
 

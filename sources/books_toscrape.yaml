@@ -28,7 +28,13 @@ extract:
     rating:
       selector: p.star-rating
       attr: class
-      pattern: "star-rating (One|Two|Three|Four|Five)"
+      type: int
+      map:
+        star-rating One: 1
+        star-rating Two: 2
+        star-rating Three: 3
+        star-rating Four: 4
+        star-rating Five: 5
     in_stock:
       selector: p.availability
       pattern: "In stock|Out of stock"

@@ -15,11 +15,28 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from yaml.composer import ComposerError
 
 from driftwatch.errors import ConfigError, SourceNotFoundError
 from driftwatch.extract.spec import ExtractConfig
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
+
+
+class UniqueKeyLoader(yaml.SafeLoader):
+    """Rejects repeated keys, because PyYAML would silently keep only the last one."""
+
+    def compose_mapping_node(self, anchor: Any) -> yaml.MappingNode:
+        node = super().compose_mapping_node(anchor)
+        seen: set[tuple[str, str]] = set()
+        for key, _ in node.value:
+            if isinstance(key, yaml.ScalarNode):
+                if (key.tag, key.value) in seen:
+                    raise ComposerError(
+                        None, None, f"found duplicate key {key.value!r}", key.start_mark
+                    )
+                seen.add((key.tag, key.value))
+        return node
 
 
 class FetchConfig(BaseModel):
@@ -130,7 +147,7 @@ def load_source_file(path: Path) -> SourceConfig:
 def _read_yaml_mapping(path: Path) -> dict[str, Any]:
     """Read a YAML file whose top level must be a mapping."""
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueKeyLoader)
     except yaml.YAMLError as exc:
         raise ConfigError(f"{path}: invalid YAML: {exc}") from exc
     if not isinstance(data, dict):
